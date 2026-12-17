@@ -1,4 +1,4 @@
-package dev.ytmrs.android
+package io.github.mohamed0hussein.ytm
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloat
@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
@@ -64,6 +65,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -246,7 +249,7 @@ fun HomeScreen(nav: Nav, modifier: Modifier) {
     var params by rememberSaveable { mutableStateOf<String?>(null) }
     val home = load("home:$params") { Core.obj("home", "params" to params) }
     val cur by Playback.current.collectAsState()
-    val tint = rememberArtColor(cur?.thumb, Color(0xFF3A1414))
+    val tint = rememberArtColor(cur?.thumb, Color(0xFF221A40))
     Box(modifier.wash(tint.copy(alpha = 0.55f), endY = 1100f)) {
         Loaded(home, Modifier.fillMaxSize().statusBarsPadding()) { o ->
             var list by remember(o) { mutableStateOf(shelves(o.optJSONArray("shelves"))) }
@@ -262,7 +265,14 @@ fun HomeScreen(nav: Nav, modifier: Modifier) {
                 }.onFailure { token = null }
             }
             LazyColumn(state = state, contentPadding = PaddingValues(bottom = 24.dp), modifier = Modifier.statusBarsPadding()) {
-                item { Rise { Text(greeting(), style = MaterialTheme.typography.displaySmall, modifier = Modifier.padding(start = 20.dp, top = 24.dp, end = 20.dp)) } }
+                item {
+                    Rise {
+                        Column(Modifier.padding(start = 20.dp, top = 20.dp, end = 20.dp)) {
+                            Wordmark(Modifier.padding(bottom = 10.dp).height(26.dp))
+                            Text(greeting(), style = MaterialTheme.typography.displaySmall)
+                        }
+                    }
+                }
                 if (chips.isNotEmpty()) item {
                     LazyRow(contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         itemsIndexed(chips) { _, c ->
@@ -407,13 +417,15 @@ fun LibraryScreen(nav: Nav, signIn: () -> Unit, modifier: Modifier) {
             item {
                 Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Library", style = MaterialTheme.typography.displaySmall, modifier = Modifier.weight(1f))
+                    Icon(Icons.Rounded.Info, "About ytm", tint = Ink.dim,
+                        modifier = Modifier.padding(end = 8.dp).size(40.dp).clip(CircleShape).bouncy(0.85f) { nav.open(Screen.About) }.padding(8.dp))
                     if (signedIn) Art(acc.optString("photo"), Modifier.size(40.dp).clip(CircleShape).bouncy { scope.launch { runCatching { Core.any("signOut") }; epoch++ } }, px = 120)
                 }
             }
             if (!signedIn) item {
                 Rise {
                     Column(Modifier.padding(20.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp))
-                        .background(Brush.linearGradient(listOf(Color(0xFF5B1515), Color(0xFF1B1B22)))).padding(22.dp)) {
+                        .background(Brush.linearGradient(listOf(Color(0xFF3A2A7A), Color(0xFF1B1B22)))).padding(22.dp)) {
                         Text("Your music, everywhere", style = MaterialTheme.typography.headlineSmall)
                         Text("Sign in for your library, likes, history and home feed.", color = Ink.dim, modifier = Modifier.padding(top = 6.dp, bottom = 16.dp))
                         Pill("Sign in with Google", on = true, onClick = signIn)
@@ -471,6 +483,44 @@ fun SimpleList(title: String, nav: Nav, tracks: List<Track>, empty: String) {
 @Composable
 fun HistoryScreen(nav: Nav, modifier: Modifier) {
     Loaded(load("history", cache = false) { tracks(Core.arr("history")) }, modifier) { h -> SimpleList("History", nav, h.distinctBy { it.id }, "Nothing played yet.") }
+}
+
+/** The ytm wordmark (res/drawable/wordmark.xml) in the accent colour, at the height given. */
+@Composable
+fun Wordmark(modifier: Modifier) =
+    Icon(painterResource(R.drawable.wordmark), "ytm", tint = Ink.accent, modifier = modifier.aspectRatio(72f / 46f))
+
+private const val SOURCE_URL = "https://github.com/Mohamed0Hussein/ytm-android"
+private const val YTM_RS_URL = "https://github.com/grapedjuice/ytm-rs"
+
+@Composable
+fun AboutScreen(nav: Nav, modifier: Modifier) {
+    val list = rememberLazyListState()
+    val open = LocalUriHandler.current
+    Box(modifier) {
+        LazyColumn(state = list, contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp)) {
+            item {
+                Column(Modifier.statusBarsPadding().padding(top = 80.dp, bottom = 8.dp)) {
+                    Wordmark(Modifier.height(56.dp))
+                    Text("Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", color = Ink.dim, modifier = Modifier.padding(top = 16.dp))
+                }
+            }
+            item {
+                Text("Built on ytm-rs", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 28.dp))
+                Text("ytm runs ytm-rs's YouTube Music, stream and lyrics code on Android.", color = Ink.dim, modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
+                Pill("ytm-rs on GitHub", on = false) { open.openUri(YTM_RS_URL) }
+            }
+            item {
+                Text("Free software", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 28.dp))
+                Text("ytm is licensed under the GNU General Public License v3. You can read, change and share its source.", color = Ink.dim, modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
+                Pill("Source code", on = false) { open.openUri(SOURCE_URL) }
+            }
+            item {
+                Text("ytm isn't made by or affiliated with YouTube or Google.", color = Ink.faint, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 32.dp))
+            }
+        }
+        BackBar("About", nav, list)
+    }
 }
 
 @Composable

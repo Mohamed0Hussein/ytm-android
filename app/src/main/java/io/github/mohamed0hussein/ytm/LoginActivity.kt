@@ -1,4 +1,4 @@
-package dev.ytmrs.android
+package io.github.mohamed0hussein.ytm
 
 import android.annotation.SuppressLint
 import android.app.Activity

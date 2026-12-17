@@ -1,4 +1,4 @@
-package dev.ytmrs.android
+package io.github.mohamed0hussein.ytm
 
 import android.graphics.drawable.BitmapDrawable
 import androidx.compose.animation.AnimatedVisibility
@@ -72,7 +72,7 @@ object Ink {
     val text = Color(0xFFF4F4F5)
     val dim = Color(0xFFA1A1AA)
     val faint = Color(0xFF63636E)
-    val accent = Color(0xFFFF4E45)
+    val accent = Color(0xFF7C5CFF)
 }
 
 private val typography = Typography(

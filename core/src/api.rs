@@ -310,10 +310,10 @@ pub fn strip_id3(b: &[u8]) -> &[u8] {
     b
 }
 
-// JNI: dev.ytmrs.android.Core.call(String, String): String
+// JNI: io.github.mohamed0hussein.ytm.Core.call(String, String): String
 #[cfg(target_os = "android")]
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_ytmrs_android_Core_call<'l>(
+pub extern "system" fn Java_io_github_mohamed0hussein_ytm_Core_call<'l>(
     mut env: jni::JNIEnv<'l>,
     _class: jni::objects::JClass<'l>,
     method: jni::objects::JString<'l>,

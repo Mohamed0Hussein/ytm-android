@@ -1,4 +1,4 @@
-package dev.ytmrs.android
+package io.github.mohamed0hussein.ytm
 
 import android.Manifest
 import android.content.ComponentName
@@ -72,6 +72,7 @@ sealed interface Screen {
     data class Artist(val id: String) : Screen
     data object Downloads : Screen
     data object History : Screen
+    data object About : Screen
 }
 
 /** Navigation: a tab, and the pages opened on top of it. */
@@ -154,6 +155,7 @@ fun App(nav: Nav, signIn: () -> Unit) {
                         Screen.Library -> LibraryScreen(nav, signIn, m)
                         Screen.Downloads -> DownloadsScreen(nav, m)
                         Screen.History -> HistoryScreen(nav, m)
+                        Screen.About -> AboutScreen(nav, m)
                         is Screen.Album -> CollectionScreen(nav, "album", s.id, m)
                         is Screen.Playlist -> CollectionScreen(nav, "playlist", s.id, m)
                         is Screen.Artist -> ArtistScreen(nav, s.id, m)

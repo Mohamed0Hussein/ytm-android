@@ -7,9 +7,9 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <application
-        android:label="ytm-rs"
-        android:icon="@android:drawable/ic_media_play"
-        android:theme="@android:style/Theme.Material.NoActionBar">
+        android:label="ytm"
+        android:icon="@mipmap/ic_launcher"
+        android:theme="@style/Theme.Ytm">
         <!-- Android Auto: a media app, browsed and controlled through PlaybackService. -->
         <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/automotive_app_desc" />
         <activity android:name=".MainActivity" android:exported="true"

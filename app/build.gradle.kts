@@ -5,14 +5,15 @@ plugins {
 }
 
 android {
-    namespace = "dev.ytmrs.android"
+    namespace = "io.github.mohamed0hussein.ytm"
     compileSdk = 36
     defaultConfig {
-        applicationId = "dev.ytmrs.android"
+        applicationId = "io.github.mohamed0hussein.ytm"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        // CI numbers each build, so a newer build always installs over an older one.
+        versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+        versionName = "0.2.0"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
     buildTypes {
@@ -29,7 +30,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlin { jvmToolchain(17) }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
 }
 
 dependencies {
