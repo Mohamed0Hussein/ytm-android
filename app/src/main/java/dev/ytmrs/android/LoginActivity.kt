@@ -29,8 +29,10 @@ class LoginActivity : Activity() {
         cookies.setAcceptThirdPartyCookies(web, true)
         web.settings.javaScriptEnabled = true
         web.settings.domStorageEnabled = true
-        // Google turns away sign-ins from embedded Android WebViews (their "; wv" agent).
-        web.settings.userAgentString = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
+        // Keep WebView's own user agent. A desktop Chrome agent here contradicts what the
+        // WebView still reports (Sec-CH-UA-Platform "Android", the "Android WebView" brand,
+        // navigator.userAgentData), and Google refuses that mismatch with "This browser or
+        // app may not be secure".
         web.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, req: WebResourceRequest) = false
             override fun onPageFinished(view: WebView, url: String) {
