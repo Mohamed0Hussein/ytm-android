@@ -54,7 +54,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ytm-android-debug-apk
+          name: ytm-apk
           path: ytm-android/app/build/outputs/apk/debug/app-debug.apk
 
       # Each build becomes a release, tagged build-<run number>, with the APK attached:
@@ -65,11 +65,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="build-${{ github.run_number }}"
-          apk="ytm-android-$tag.apk"
+          ver=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)
+          apk="ytm-$ver-$tag.apk"
           cp app/build/outputs/apk/debug/app-debug.apk "$apk"
           if [ "$GITHUB_REF_NAME" = main ]; then kind=--latest; else kind=--prerelease; fi
           gh release create "$tag" "$apk" \
             --target "${{ github.sha }}" \
             $kind \
-            --title "Build ${{ github.run_number }} (${GITHUB_REF_NAME})" \
-            --notes "Debug build of $(git log -1 --format=%h) on ${GITHUB_REF_NAME}: $(git log -1 --format=%s). arm64 phones."
+            --title "ytm $ver (build ${{ github.run_number }})" \
+            --notes "ytm $ver, build of $(git log -1 --format=%h) on ${GITHUB_REF_NAME}: $(git log -1 --format=%s). arm64 phones."

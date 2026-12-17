@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640">
+  <defs>
+    <radialGradient id="glow" cx="0.22" cy="0.5" r="0.7">
+      <stop offset="0" stop-color="#7C5CFF" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#7C5CFF" stop-opacity="0"/>
+    </radialGradient>
+    <g id="mark" fill="none" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M0,0 L8.8,18 M16,0 L4,30"/><path d="M25,-8 L25,13 Q25,20 32,20 M20,0 L31,0"/><path d="M40,20 L40,6 Q40,0 46,0 Q52,0 52,6 L52,20 M52,6 Q52,0 58,0 Q64,0 64,6 L64,20"/>
+    </g>
+  </defs>
+  <rect width="1280" height="640" fill="#09090B"/>
+  <rect width="1280" height="640" fill="url(#glow)"/>
+  <g transform="translate(153 210)">
+    <rect width="220" height="220" rx="56" fill="#7C5CFF"/>
+    <g transform="translate(37.7 87.3) scale(2.2)" stroke="#FFFFFF"><use href="#mark"/></g>
+  </g>
+  <g transform="translate(443 258) scale(3.1)" stroke="#F4F4F5"><use href="#mark"/></g>
+  <text x="433" y="428" fill="#A1A1AA" font-family="Inter, Roboto, 'DejaVu Sans', sans-serif" font-size="34">A YouTube Music player for Android</text>
+</svg>

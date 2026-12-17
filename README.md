@@ -1,23 +1,29 @@
-# ytm-android
+<p align="center"><img src="docs/brand/banner.png" alt="ytm" width="100%"></p>
 
-An Android app built on [ytm-rs](https://github.com/grapedjuice/ytm-rs)'s own code.
-GPL-3.0, like ytm-rs.
-
-- `core/` is a Rust library made of ytm-rs's `ytm.rs`, `ytmapi.rs`, `innertube.rs`, `webmusic.rs`,
-  `jsc.rs`, `lyrics.rs` and the rest of its model, **included by path from `../ytm-rs/src`**,
-  unchanged. `src/shim/` replaces the desktop-only modules those files call (translations,
-  OS keyring, proxy settings, disk cache, webview lyrics check). `src/api.rs` is the app's
-  entry point: `call(method, json) -> json` over JNI.
-- `app/` is Kotlin + Jetpack Compose. Media3 ExoPlayer plays the streams the core resolves
-  (visionOS HLS signed out; the web player's 256 kbps stream with Premium), and a
-  `MediaSessionService` gives background playback, the notification and lock-screen controls.
-- `vendor/rquickjs-sys` is rquickjs-sys 0.14.0 plus Android bindings (see its `ANDROID.md`).
+**ytm** is a YouTube Music player for Android: your home feed, search, albums, artists and
+playlists, synced lyrics, background playback, Android Auto and offline downloads, in a fast
+dark interface. Its music engine is [ytm-rs](https://github.com/grapedjuice/ytm-rs)'s Rust code,
+running natively on the phone.
 
 ## Features
 
-Home feed (with paging), search (songs, albums, artists, playlists), album/playlist/artist
-pages, a queue with auto radio, background playback, synced lyrics (word/line, tap a line
-to seek), Google sign-in (library, liked songs, history, likes), and downloads for offline play.
+- **Home and search**: the home feed with its mood chips and paging; songs, albums, artists and playlists.
+- **Album, playlist and artist pages**, and a queue that keeps going with the song's radio.
+- **Synced lyrics**, word by word or line by line. Tap a line to jump to it.
+- **Background playback** with notification and lock-screen controls.
+- **Android Auto**: browse Quick picks, Liked songs, Downloads and History; search and voice
+  ("play …"); lyrics follow along in the title line. Hold the car's next/previous button to scrub.
+- **Google sign-in** for your library, liked songs, history and likes.
+- **Downloads** for offline play.
+
+## Install
+
+Download the latest `ytm-<version>-build-<n>.apk` from
+[Releases](https://github.com/Mohamed0Hussein/ytm-android/releases/latest) and open it on your
+phone (arm64). Every push to `main` publishes a new release.
+
+Builds are signed with a fresh key each time for now, so uninstall the previous build before
+installing a new one. Builds before 0.2.0 were called "ytm-rs" and install as a separate app.
 
 ## Build
 
@@ -34,10 +40,30 @@ cd ..
 ```
 
 `cargo run --example live` (in `core/`) checks search, streams, lyrics, home and a
-download against the live service from the desktop.
+download against the live service from the desktop. GitHub Actions
+(`.github/workflows/build.yml`) does the same build for arm64 and publishes the release.
+
+## How it's made
+
+- `core/` is a Rust library made of ytm-rs's `ytm.rs`, `ytmapi.rs`, `innertube.rs`, `webmusic.rs`,
+  `jsc.rs`, `lyrics.rs` and the rest of its model, **included by path from `../ytm-rs/src`**,
+  unchanged. `src/shim/` replaces the desktop-only modules those files call (translations,
+  OS keyring, proxy settings, disk cache, webview lyrics check). `src/api.rs` is the app's
+  entry point: `call(method, json) -> json` over JNI.
+- `app/` is Kotlin + Jetpack Compose. Media3 ExoPlayer plays the streams the core resolves
+  (visionOS HLS signed out; the web player's 256 kbps stream with Premium), and a
+  `MediaLibraryService` gives background playback, the notification, lock-screen controls and Android Auto.
+- `vendor/rquickjs-sys` is rquickjs-sys 0.14.0 plus Android bindings (see its `ANDROID.md`).
+- `docs/brand/` holds the mark (`mark.svg`), the banner and the social preview; the app's icons
+  are the same paths as vector drawables.
 
 ## Not done yet
 
 - Lyrics sources that need Cloudflare's check (it runs in a desktop webview) are skipped.
 - Signed-in sessions are stored as a file in the app's private storage, not Android Keystore.
 - No proxy settings, Discord/Last.fm, Listen together, music videos or Chromecast.
+
+## Credits and licence
+
+ytm is built on [ytm-rs](https://github.com/grapedjuice/ytm-rs) and, like it, is free software
+under the [GNU GPL v3](LICENSE). ytm isn't made by or affiliated with YouTube or Google.
