@@ -57,7 +57,8 @@ jobs:
           name: ytm-android-debug-apk
           path: ytm-android/app/build/outputs/apk/debug/app-debug.apk
 
-      # Each build becomes a pre-release, tagged build-<run number>, with the APK attached.
+      # Each build becomes a release, tagged build-<run number>, with the APK attached:
+      # the latest release from main, a pre-release from any other branch.
       - name: Publish a release
         working-directory: ytm-android
         env:
@@ -66,8 +67,9 @@ jobs:
           tag="build-${{ github.run_number }}"
           apk="ytm-android-$tag.apk"
           cp app/build/outputs/apk/debug/app-debug.apk "$apk"
+          if [ "$GITHUB_REF_NAME" = main ]; then kind=--latest; else kind=--prerelease; fi
           gh release create "$tag" "$apk" \
             --target "${{ github.sha }}" \
-            --prerelease \
+            $kind \
             --title "Build ${{ github.run_number }} (${GITHUB_REF_NAME})" \
             --notes "Debug build of $(git log -1 --format=%h) on ${GITHUB_REF_NAME}: $(git log -1 --format=%s). arm64 phones."
