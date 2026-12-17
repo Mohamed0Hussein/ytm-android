@@ -1,0 +1,337 @@
+package dev.ytmrs.android
+
+import android.content.Context
+import android.net.Uri
+import android.os.Bundle
+import androidx.annotation.OptIn
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.ForwardingPlayer
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.drm.DrmSessionManagerProvider
+import androidx.media3.exoplayer.hls.HlsMediaSource
+import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+import java.io.File
+
+/**
+ * The queue and the player. ExoPlayer holds only the song playing and, once resolved,
+ * the next one (stream URLs expire, and resolving a whole radio up front is slow);
+ * the rest of the queue lives here. In-process singleton: the UI reads these flows,
+ * the media session (notification, Android Auto) drives it through [sessionPlayer].
+ */
+@OptIn(UnstableApi::class)
+object Playback {
+    lateinit var player: ExoPlayer; private set
+    lateinit var sessionPlayer: Player; private set
+    private lateinit var appCtx: Context
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    val queue = MutableStateFlow<List<Track>>(emptyList())
+    val index = MutableStateFlow(-1)
+    val current = MutableStateFlow<Track?>(null)
+    val playing = MutableStateFlow(false)
+    val loading = MutableStateFlow(false)
+    val error = MutableStateFlow<String?>(null)
+
+    private var startJob: Job? = null
+    /** The next song's resolved item, by its queue index. */
+    private var prefetch: Pair<Int, Deferred<MediaItem>>? = null
+
+    fun init(ctx: Context) {
+        if (::player.isInitialized) return
+        appCtx = ctx.applicationContext
+        player = ExoPlayer.Builder(appCtx)
+            .setMediaSourceFactory(UaSourceFactory(appCtx))
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
+            .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_NETWORK)
+            .build()
+        player.addListener(object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) { playing.value = isPlaying }
+            override fun onPlaybackStateChanged(state: Int) {
+                loading.value = state == Player.STATE_BUFFERING
+                // ENDED with nothing loaded is a controller's prepare() racing a resolve, not a song's end.
+                if (state == Player.STATE_ENDED && player.mediaItemCount > 0) next()
+            }
+            override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
+                if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) return
+                // The prefetched next song took over: drop the finished one.
+                while (player.mediaItemCount > 1 && player.currentMediaItemIndex > 0) player.removeMediaItem(0)
+                setIndex(index.value + 1)
+                prefetchNext()
+            }
+            override fun onPlayerError(e: PlaybackException) {
+                error.value = "Playback failed: ${e.errorCodeName}"
+            }
+        })
+        sessionPlayer = object : ForwardingPlayer(player) {
+            override fun getAvailableCommands(): Player.Commands = super.getAvailableCommands().buildUpon()
+                .add(COMMAND_SEEK_TO_NEXT).add(COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
+                .add(COMMAND_SEEK_TO_PREVIOUS).add(COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM).build()
+            override fun isCommandAvailable(command: Int) = availableCommands.contains(command)
+            override fun seekToNext() = next()
+            override fun seekToNextMediaItem() = next()
+            override fun seekToPrevious() = previous()
+            override fun seekToPreviousMediaItem() = previous()
+            override fun hasNextMediaItem() = index.value + 1 < queue.value.size
+            override fun hasPreviousMediaItem() = index.value > 0
+
+            // Controllers (Android Auto, Assistant) hand over items by id: they play through the queue.
+            override fun setMediaItems(items: MutableList<MediaItem>, startIndex: Int, startPositionMs: Long) = playItems(items, startIndex)
+            override fun setMediaItems(items: MutableList<MediaItem>, resetPosition: Boolean) = playItems(items, 0)
+            override fun setMediaItems(items: MutableList<MediaItem>) = playItems(items, 0)
+            override fun setMediaItem(item: MediaItem) = playItems(listOf(item), 0)
+            override fun setMediaItem(item: MediaItem, startPositionMs: Long) = playItems(listOf(item), 0)
+            override fun setMediaItem(item: MediaItem, resetPosition: Boolean) = playItems(listOf(item), 0)
+            override fun prepare() { if (player.mediaItemCount > 0) player.prepare() }
+        }
+        scope.launch { carLyricsLoop() }
+    }
+
+    // ---- Songs controllers may ask for by id ----
+
+    private val knownTracks = HashMap<String, Pair<List<Track>, Int>>()
+
+    /** Songs a browse list or search showed: by id, with the list each came in. */
+    fun remember(list: List<Track>) = list.forEachIndexed { i, t -> knownTracks[t.id] = list to i }
+
+    fun known(id: String): Track? = knownTracks[id]?.let { (l, i) -> l[i] } ?: queue.value.firstOrNull { it.id == id }
+
+    private fun playItems(items: List<MediaItem>, start: Int) {
+        if (items.size == 1) knownTracks[items[0].mediaId]?.let { (list, i) -> play(list, i, radio = false); return }
+        val tracks = items.mapNotNull { known(it.mediaId) }
+        if (tracks.isNotEmpty()) play(tracks, start.coerceIn(0, tracks.size - 1))
+    }
+
+    // ---- Lyrics on the car screen ----
+
+    private val cars = MutableStateFlow(0)
+    fun carConnected(delta: Int) { cars.value = (cars.value + delta).coerceAtLeast(0) }
+
+    /**
+     * While Android Auto is connected, the line being sung goes in the song's title, and
+     * the song's name and artist in the subtitle. Auto's media screen shows only those
+     * fields (it draws no custom views), so the lyrics follow along there line by line.
+     */
+    private suspend fun carLyricsLoop() {
+        var shownFor: String? = null
+        var lines: List<LyricLine> = emptyList()
+        var last = -2
+        while (true) {
+            delay(250)
+            val t = current.value
+            val on = cars.value > 0 && t != null
+            if (!on || t?.id != shownFor) {
+                // Leaving the car, or a new song: put the song's own title back.
+                if (last != -2) restoreTitle()
+                last = -2
+                lines = emptyList()
+                shownFor = null
+                if (!on) continue
+                shownFor = t!!.id
+                lines = runCatching { lyrics(Core.any("lyrics", "track" to t.json) as? JSONObject) }.getOrNull()?.takeIf { it.synced }?.lines.orEmpty()
+                continue
+            }
+            if (lines.isEmpty() || player.mediaItemCount == 0 || player.currentMediaItem?.mediaId != t.id) continue
+            val pos = player.currentPosition
+            val i = lines.indexOfLast { it.start <= pos + 200 }
+            if (i == last) continue
+            last = i
+            val line = lines.getOrNull(i)?.text?.takeIf { it.isNotBlank() } ?: "♪"
+            if (i < 0) setTitle(t.title, t.artistLine) else setTitle(line, "${t.title} · ${t.artistLine}")
+        }
+    }
+
+    private fun setTitle(title: String, subtitle: String) {
+        val idx = player.currentMediaItemIndex
+        val item = player.currentMediaItem ?: return
+        val meta = item.mediaMetadata.buildUpon().setTitle(title).setArtist(subtitle).setDisplayTitle(title).setSubtitle(subtitle).build()
+        // Same stream, new metadata: Media3 swaps it in without interrupting playback.
+        player.replaceMediaItem(idx, item.buildUpon().setMediaMetadata(meta).build())
+    }
+
+    private fun restoreTitle() {
+        val t = current.value ?: return
+        if (player.currentMediaItem?.mediaId == t.id) setTitle(t.title, t.artistLine)
+    }
+
+    // ---- Queue ----
+
+    /** Play `tracks` from `at`. One song alone gets its radio queued after it. */
+    fun play(tracks: List<Track>, at: Int = 0, radio: Boolean = tracks.size == 1) {
+        queue.value = tracks
+        start(at)
+        if (radio) scope.launch {
+            val first = tracks[at]
+            runCatching { tracks(Core.arr("radio", "videoId" to first.id)) }.onSuccess { more ->
+                if (queue.value.firstOrNull()?.id == first.id) {
+                    queue.value = queue.value + more.filter { it.id != first.id }
+                    prefetchNext()
+                }
+            }
+        }
+    }
+
+    fun playNext(t: Track) {
+        val q = queue.value.toMutableList()
+        q.add((index.value + 1).coerceAtMost(q.size), t)
+        queue.value = q
+        dropPrefetch(); prefetchNext()
+    }
+
+    fun next() { if (index.value + 1 < queue.value.size) start(index.value + 1) }
+
+    fun previous() {
+        if (player.currentPosition > 3000 || index.value <= 0) player.seekTo(0) else start(index.value - 1)
+    }
+
+    fun toggle() { if (player.isPlaying) player.pause() else player.play() }
+
+    fun jump(i: Int) = start(i)
+
+    private fun setIndex(i: Int) {
+        index.value = i
+        current.value = queue.value.getOrNull(i)
+    }
+
+    private fun start(i: Int) {
+        val t = queue.value.getOrNull(i) ?: return
+        setIndex(i)
+        error.value = null
+        startJob?.cancel()
+        val ready = prefetch?.takeIf { it.first == i }?.second
+        dropPrefetch()
+        player.stop()
+        player.clearMediaItems()
+        loading.value = true
+        startJob = scope.launch {
+            try {
+                val item = ready?.await() ?: resolve(t)
+                player.setMediaItem(item)
+                player.prepare()
+                player.play()
+                prefetchNext()
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                loading.value = false
+                error.value = "Can't play ${t.title}: ${e.message}"
+            }
+        }
+    }
+
+    private fun dropPrefetch() {
+        prefetch?.second?.cancel()
+        prefetch = null
+        while (player.mediaItemCount > 1) player.removeMediaItem(player.mediaItemCount - 1)
+    }
+
+    private fun prefetchNext() {
+        val n = index.value + 1
+        val t = queue.value.getOrNull(n) ?: return
+        if (prefetch?.first == n) return
+        val d = scope.async { resolve(t) }
+        prefetch = n to d
+        scope.launch {
+            val item = runCatching { d.await() }.getOrNull() ?: return@launch
+            // Still the next song, and nothing queued after the current one yet.
+            if (prefetch?.second === d && player.mediaItemCount == 1) player.addMediaItem(item)
+        }
+    }
+
+    /** Where `t` plays from: its download, else the stream the core picks. */
+    private suspend fun resolve(t: Track): MediaItem {
+        val meta = MediaMetadata.Builder().setTitle(t.title).setArtist(t.artistLine)
+            .setAlbumTitle(t.album?.name).setArtworkUri(hiRes(t.thumb)?.let(Uri::parse)).build()
+        val b = MediaItem.Builder().setMediaId(t.id).setMediaMetadata(meta)
+        Downloads.file(t.id)?.let { return b.setUri(Uri.fromFile(it)).build() }
+        val s = Core.obj("stream", "videoId" to t.id)
+        val extras = Bundle().apply { putString("ua", s.optString("userAgent")) }
+        b.setRequestMetadata(MediaItem.RequestMetadata.Builder().setExtras(extras).build())
+        return when (s.getString("kind")) {
+            "hls" -> b.setUri(Uri.fromFile(File(s.getString("path")))).setMimeType(MimeTypes.APPLICATION_M3U8).build()
+            else -> b.setUri(s.getString("url")).build()
+        }
+    }
+}
+
+/** Each item's requests go out with the user agent its stream was resolved for. */
+@OptIn(UnstableApi::class)
+private class UaSourceFactory(private val ctx: Context) : MediaSource.Factory {
+    override fun setDrmSessionManagerProvider(p: DrmSessionManagerProvider) = this
+    override fun setLoadErrorHandlingPolicy(p: LoadErrorHandlingPolicy) = this
+    override fun getSupportedTypes() = intArrayOf(C.CONTENT_TYPE_HLS, C.CONTENT_TYPE_OTHER)
+    override fun createMediaSource(item: MediaItem): MediaSource {
+        val ua = item.requestMetadata.extras?.getString("ua")
+        val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true).apply { if (ua != null) setUserAgent(ua) }
+        val data = DefaultDataSource.Factory(ctx, http)
+        return if (item.localConfiguration?.mimeType == MimeTypes.APPLICATION_M3U8)
+            HlsMediaSource.Factory(data).createMediaSource(item)
+        else ProgressiveMediaSource.Factory(data).createMediaSource(item)
+    }
+}
+
+/** Songs saved for offline play: files under filesDir/downloads, and an index of their tracks. */
+object Downloads {
+    private lateinit var dir: File
+    private val indexFile get() = File(dir, "index.json")
+    val saved = MutableStateFlow<List<Track>>(emptyList())
+    val busy = MutableStateFlow<Set<String>>(emptySet())
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    fun init(ctx: Context) {
+        if (::dir.isInitialized) return
+        dir = File(ctx.filesDir, "downloads").apply { mkdirs() }
+        val idx = runCatching { JSONObject(indexFile.readText()) }.getOrNull() ?: JSONObject()
+        saved.value = idx.keys().asSequence().mapNotNull { k -> runCatching { track(idx.getJSONObject(k)) }.getOrNull() }
+            .filter { file(it.id) != null }.toList()
+    }
+
+    fun file(id: String): File? =
+        listOf("m4a", "aac").map { File(dir, "$id.$it") }.firstOrNull { it.exists() }
+
+    fun download(t: Track, done: (String?) -> Unit = {}) {
+        if (t.id in busy.value || file(t.id) != null) return
+        busy.value = busy.value + t.id
+        scope.launch {
+            val err = runCatching { Core.obj("download", "videoId" to t.id, "dir" to dir.absolutePath) }.exceptionOrNull()
+            busy.value = busy.value - t.id
+            if (err == null) {
+                saved.value = saved.value.filter { it.id != t.id } + t
+                save()
+            }
+            done(err?.message)
+        }
+    }
+
+    fun delete(t: Track) {
+        file(t.id)?.delete()
+        saved.value = saved.value.filter { it.id != t.id }
+        save()
+    }
+
+    private fun save() {
+        val o = JSONObject()
+        saved.value.forEach { o.put(it.id, it.json) }
+        indexFile.writeText(o.toString())
+    }
+}
