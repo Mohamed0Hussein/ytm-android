@@ -3,6 +3,8 @@ package dev.ytmrs.android
 import android.content.Context
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
+import android.view.KeyEvent
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -173,6 +175,54 @@ object Playback {
     private fun restoreTitle() {
         val t = current.value ?: return
         if (player.currentMediaItem?.mediaId == t.id) setTitle(t.title, t.artistLine)
+    }
+
+    // ---- Car and headset buttons: a tap skips, a hold scrubs through the song ----
+
+    // Media3 hands the session only key-downs (it drops every key-up before the callback),
+    // so a hold is told apart by the repeats a held button sends (repeatCount > 0).
+    private const val HOLD_MS = 600L          // a tap's skip waits this long for a repeat
+    private const val SCRUB_SPEED = 10        // a hold moves through the song at 10× speed
+    private const val FIRST_STEP_MS = 10_000L // fast-forward/rewind keys: first press jumps this far
+    private var pendingSkip: Job? = null
+    private var pendingDir = 0
+    private var lastKeyAt = 0L
+
+    /** A media key from a car or headset; true when handled here. */
+    fun mediaKey(e: KeyEvent): Boolean {
+        val dir = when (e.keyCode) {
+            KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> 1
+            KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_MEDIA_REWIND -> -1
+            else -> return false
+        }
+        val skipKey = e.keyCode == KeyEvent.KEYCODE_MEDIA_NEXT || e.keyCode == KeyEvent.KEYCODE_MEDIA_PREVIOUS
+        val now = SystemClock.uptimeMillis()
+        if (e.repeatCount == 0) {
+            // A new press: an earlier tap still waiting skips now.
+            pendingSkip?.let { if (it.isActive) { it.cancel(); skip(pendingDir) } }
+            pendingSkip = null
+            lastKeyAt = now
+            if (!skipKey) { seekBy(dir * FIRST_STEP_MS); return true }
+            pendingDir = dir
+            pendingSkip = scope.launch { delay(HOLD_MS); skip(dir) }
+            return true
+        }
+        // Held: no skip; move by the time since the last repeat, sped up.
+        pendingSkip?.cancel()
+        pendingSkip = null
+        val elapsed = (now - lastKeyAt).coerceIn(0, 300)
+        lastKeyAt = now
+        seekBy(dir * elapsed * SCRUB_SPEED)
+        return true
+    }
+
+    private fun skip(dir: Int) = if (dir > 0) next() else previous()
+
+    private fun seekBy(ms: Long) {
+        if (player.mediaItemCount == 0) return
+        val dur = player.duration
+        val end = if (dur == C.TIME_UNSET) Long.MAX_VALUE else (dur - 1000).coerceAtLeast(0)
+        player.seekTo((player.currentPosition + ms).coerceIn(0, end))
     }
 
     // ---- Queue ----
