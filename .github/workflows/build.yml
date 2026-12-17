@@ -1,0 +1,56 @@
+name: Build APK
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: ytm-android
+
+      # core/ includes ytm-rs's sources by path from ../ytm-rs, at the commit the README names.
+      - uses: actions/checkout@v4
+        with:
+          repository: grapedjuice/ytm-rs
+          ref: e7ccea1a48cab076272944c3f7ec4c24a2244f0d
+          path: ytm-rs
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ytm-android/core -> target
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+
+      - name: Build the Rust core (arm64-v8a)
+        working-directory: ytm-android/core
+        run: |
+          ndk=$(ls -d "$ANDROID_SDK_ROOT"/ndk/27.* 2>/dev/null | sort -V | tail -1)
+          if [ -z "$ndk" ]; then
+            yes | "$ANDROID_SDK_ROOT"/cmdline-tools/latest/bin/sdkmanager "ndk;27.3.13750724" >/dev/null
+            ndk="$ANDROID_SDK_ROOT/ndk/27.3.13750724"
+          fi
+          export ANDROID_NDK_HOME="$ndk"
+          cargo ndk -t arm64-v8a -P 26 -o ../app/src/main/jniLibs build --release
+
+      - name: Build the APK
+        working-directory: ytm-android
+        run: ./gradlew assembleDebug --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ytm-android-debug-apk
+          path: ytm-android/app/build/outputs/apk/debug/app-debug.apk
