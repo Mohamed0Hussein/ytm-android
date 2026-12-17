@@ -7,6 +7,8 @@ on:
 jobs:
   apk:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # to publish the release
     steps:
       - uses: actions/checkout@v4
         with:
@@ -54,3 +56,18 @@ jobs:
         with:
           name: ytm-android-debug-apk
           path: ytm-android/app/build/outputs/apk/debug/app-debug.apk
+
+      # Each build becomes a pre-release, tagged build-<run number>, with the APK attached.
+      - name: Publish a release
+        working-directory: ytm-android
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="build-${{ github.run_number }}"
+          apk="ytm-android-$tag.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "$apk"
+          gh release create "$tag" "$apk" \
+            --target "${{ github.sha }}" \
+            --prerelease \
+            --title "Build ${{ github.run_number }} (${GITHUB_REF_NAME})" \
+            --notes "Debug build of $(git log -1 --format=%h) on ${GITHUB_REF_NAME}: $(git log -1 --format=%s). arm64 phones."
