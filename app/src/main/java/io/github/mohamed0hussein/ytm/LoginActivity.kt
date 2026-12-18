@@ -2,11 +2,16 @@ package io.github.mohamed0hussein.ytm
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.os.Build
 import android.os.Bundle
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.WindowInsets
+import android.view.WindowInsetsController
 import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import android.widget.Toast
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
@@ -63,13 +68,20 @@ class LoginActivity : Activity() {
                 }
             }
         }
-        // Android 15 draws apps under the status bar: keep the sign-in page below it.
-        if (android.os.Build.VERSION.SDK_INT >= 30) web.setOnApplyWindowInsetsListener { v, insets ->
-            val bars = insets.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.ime())
-            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
-            insets
-        }
-        setContentView(web)
+        // Android 15 draws apps under the status and navigation bars, and a WebView ignores
+        // its own padding: pad a frame around it instead, clear of the bars plus a margin.
+        val frame = FrameLayout(this).apply { addView(web, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)) }
+        val margin = (12 * resources.displayMetrics.density).toInt()
+        if (Build.VERSION.SDK_INT >= 30) {
+            frame.setOnApplyWindowInsetsListener { v, insets ->
+                val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or WindowInsets.Type.ime())
+                v.setPadding(bars.left, bars.top + margin, bars.right, bars.bottom + margin)
+                WindowInsets.CONSUMED
+            }
+            // Light status bar icons over ytm's dark background.
+            window.insetsController?.setSystemBarsAppearance(0, WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS)
+        } else frame.setPadding(0, margin, 0, margin)
+        setContentView(frame)
         if (spotify) return web.loadUrl("https://accounts.spotify.com/login?continue=https%3A%2F%2Fopen.spotify.com%2F")
         web.loadUrl("https://accounts.google.com/ServiceLogin?ltmpl=music&service=youtube&passive=true&continue=https%3A%2F%2Fwww.youtube.com%2Fsignin%3Faction_handle_signin%3Dtrue%26next%3Dhttps%253A%252F%252Fmusic.youtube.com%252F")
     }

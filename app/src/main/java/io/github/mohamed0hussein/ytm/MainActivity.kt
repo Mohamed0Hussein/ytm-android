@@ -179,6 +179,7 @@ fun App(nav: Nav, signIn: () -> Unit, signInSpotify: () -> Unit) {
             AnimatedVisibility(expanded, enter = fadeIn(tween(250)), exit = fadeOut(tween(250))) {
                 NowPlaying(this@SharedTransitionLayout, this, nav) { expanded = false }
             }
+            UpdatePrompt()
         }
     }
 }

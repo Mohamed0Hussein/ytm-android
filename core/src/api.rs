@@ -44,8 +44,30 @@ pub fn init(data_dir: &Path) -> anyhow::Result<()> {
     // lyrics::Client sweeps its cache on a tokio task: build it inside the runtime.
     let lyrics = rt.block_on(async { lyrics::Client::new(proxy::http(), data_dir) });
     let transfer = Transfer::new(data_dir, Arc::new(|| {}));
-    let _ = CORE.set(Core { data_dir: data_dir.to_owned(), rt, api: Arc::new(Api::new(data_dir)), transfer, solver: Solver::new(data_dir), lyrics });
+    let api = Arc::new(Api::new(data_dir));
+    keep_signed_in(&rt, api.clone());
+    let _ = CORE.set(Core { data_dir: data_dir.to_owned(), rt, api, transfer, solver: Solver::new(data_dir), lyrics });
     Ok(())
+}
+
+/// Refresh the session's cookies now and every ten minutes while the app runs, as an
+/// open YouTube tab does (and as ytm-rs's backend does): Google signs out a copy that
+/// stops taking new ones. Only signing out here ends the session; a refused refresh is
+/// logged and tried again.
+fn keep_signed_in(rt: &tokio::runtime::Runtime, api: Arc<Api>) {
+    const EVERY: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+    rt.spawn(async move {
+        loop {
+            if api.account().is_some() {
+                api.ensure_visitor().await;
+                match api.rotate().await {
+                    Ok(()) => log::debug!("session cookies refreshed"),
+                    Err(e) => log::info!("refreshing session cookies failed: {e:#}"),
+                }
+            }
+            tokio::time::sleep(EVERY).await;
+        }
+    });
 }
 
 /// Run `method` with `args` (a JSON object); the answer as JSON, or `{"error": "..."}`.

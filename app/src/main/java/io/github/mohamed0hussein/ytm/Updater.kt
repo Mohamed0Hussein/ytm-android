@@ -14,12 +14,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -176,4 +181,49 @@ fun UpdateCard(modifier: Modifier = Modifier, quiet: Boolean = true) {
         }
         progress?.let { LinearProgressIndicator(progress = { it }, color = Ink.accent, trackColor = Ink.bg, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) }
     }
+}
+
+/**
+ * Asks once per launch when a newer build is out, and stays up to show the download.
+ * "Later" hides it until ytm is next opened; the card on Home still offers the update.
+ */
+@Composable
+fun UpdatePrompt() {
+    val s by Updater.state.collectAsState()
+    var later by rememberSaveable { mutableStateOf(false) }
+    var asked by rememberSaveable { mutableStateOf(false) }
+    val context = LocalContext.current
+    // Only once there's been an update to offer this launch: not for a check the user ran in About.
+    if (s is Updater.State.Available) asked = true
+    if (later || !asked) return
+    val close = { later = true }
+    when (val st = s) {
+        is Updater.State.Available -> PromptDialog(
+            "Update available",
+            "ytm build ${st.release.build} is ready. It installs over this one and keeps your sign-in and downloads.",
+            "Update" to { Updater.install(context, st.release) }, "Later" to close,
+        )
+        is Updater.State.Downloading -> PromptDialog("Downloading build ${st.release.build}", null, null, "Hide" to close) {
+            LinearProgressIndicator(progress = { st.progress }, color = Ink.accent, trackColor = Ink.raised, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+        }
+        is Updater.State.Installing -> PromptDialog("Installing build ${st.release.build}", "Android will ask you to confirm.", null, "Hide" to close)
+        is Updater.State.Failed -> PromptDialog(
+            "Update didn't finish", st.message,
+            "Try again" to { st.release?.let { Updater.install(context, it) } ?: Updater.check() }, "Close" to close,
+        )
+        else -> Unit
+    }
+}
+
+@Composable
+private fun PromptDialog(title: String, text: String?, confirm: Pair<String, () -> Unit>?, dismiss: Pair<String, () -> Unit>, extra: (@Composable () -> Unit)? = null) {
+    AlertDialog(
+        onDismissRequest = dismiss.second,
+        containerColor = Ink.surface, titleContentColor = Ink.text, textContentColor = Ink.dim,
+        shape = RoundedCornerShape(24.dp),
+        title = { Text(title, style = MaterialTheme.typography.titleLarge) },
+        text = (if (text != null || extra != null) ({ Column { text?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }; extra?.invoke() } }) else null),
+        confirmButton = { confirm?.let { (label, go) -> TextButton(onClick = go) { Text(label, color = Ink.accent) } } },
+        dismissButton = { TextButton(onClick = dismiss.second) { Text(dismiss.first, color = Ink.dim) } },
+    )
 }

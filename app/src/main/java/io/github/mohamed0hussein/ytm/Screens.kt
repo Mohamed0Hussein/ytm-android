@@ -413,15 +413,25 @@ fun LibraryScreen(nav: Nav, signIn: () -> Unit, modifier: Modifier) {
     val account = load(epoch) { Core.obj("account") }
     val saved by Downloads.saved.collectAsState()
     androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { epoch++; onPauseOrDispose { } }
+    var askSignOut by remember { mutableStateOf(false) }
     Loaded(account, modifier.statusBarsPadding()) { acc ->
         val signedIn = acc.optBoolean("signedIn")
+        // You stay signed in until you choose to sign out here.
+        if (askSignOut) androidx.compose.material3.AlertDialog(
+            onDismissRequest = { askSignOut = false },
+            containerColor = Ink.surface, titleContentColor = Ink.text, textContentColor = Ink.dim, shape = RoundedCornerShape(24.dp),
+            title = { Text("Sign out?", style = MaterialTheme.typography.titleLarge) },
+            text = { Text("Signed in as ${acc.optString("name")}. Your library, likes and history leave ytm until you sign in again.", style = MaterialTheme.typography.bodyMedium) },
+            confirmButton = { androidx.compose.material3.TextButton({ askSignOut = false; scope.launch { runCatching { Core.any("signOut") }; epoch++ } }) { Text("Sign out", color = Color(0xFFFFB4AB)) } },
+            dismissButton = { androidx.compose.material3.TextButton({ askSignOut = false }) { Text("Cancel", color = Ink.dim) } },
+        )
         LazyColumn(modifier.statusBarsPadding(), contentPadding = PaddingValues(bottom = 24.dp)) {
             item {
                 Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Library", style = MaterialTheme.typography.displaySmall, modifier = Modifier.weight(1f))
                     Icon(Icons.Rounded.Info, "About ytm", tint = Ink.dim,
                         modifier = Modifier.padding(end = 8.dp).size(40.dp).clip(CircleShape).bouncy(0.85f) { nav.open(Screen.About) }.padding(8.dp))
-                    if (signedIn) Art(acc.optString("photo"), Modifier.size(40.dp).clip(CircleShape).bouncy { scope.launch { runCatching { Core.any("signOut") }; epoch++ } }, px = 120)
+                    if (signedIn) Art(acc.optString("photo"), Modifier.size(40.dp).clip(CircleShape).bouncy { askSignOut = true }, px = 120)
                 }
             }
             if (!signedIn) item {

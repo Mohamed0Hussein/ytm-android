@@ -67,6 +67,7 @@ class Screenshots {
     @Before fun fakeCore() {
         Core.answer = { method, _ -> answer(method).toString() }
         Playback.current.value = null
+        Updater.state.value = Updater.State.Idle
     }
 
     private fun shoot(name: String, screen: Screen, playing: Boolean = false, open: String? = null) {
@@ -97,6 +98,10 @@ class Screenshots {
     @Test fun downloads() = shoot("downloads", Screen.Downloads)
     @Test fun about() = shoot("about", Screen.About)
     @Test fun import() = shoot("import", Screen.Import)
+    @Test fun updatePrompt() {
+        Updater.state.value = Updater.State.Available(Updater.Release(16, "ytm 0.2.0 (build 16)", "", 0))
+        shoot("update-prompt", Screen.Home)
+    }
     @Test fun miniPlayer() = shoot("mini-player", Screen.Home, playing = true)
     @Test fun nowPlaying() = shoot("now-playing", Screen.Search, playing = true, open = "Midnight City")
 }
