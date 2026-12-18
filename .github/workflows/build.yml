@@ -92,3 +92,10 @@ jobs:
             $kind \
             --title "ytm $ver (build ${{ github.run_number }})" \
             --notes "ytm $ver, build of $(git log -1 --format=%h) on ${GITHUB_REF_NAME}: $(git log -1 --format=%s). arm64 phones."
+
+          # A new main release replaces every older release, pre-releases included.
+          if [ "$GITHUB_REF_NAME" = main ]; then
+            gh release list --limit 200 --json tagName --jq '.[].tagName' | grep -vx "$tag" | while read -r old; do
+              gh release delete "$old" --cleanup-tag --yes
+            done
+          fi
