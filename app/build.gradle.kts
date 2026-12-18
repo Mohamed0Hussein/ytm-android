@@ -16,9 +16,23 @@ android {
         versionName = "0.2.0"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
+    // CI signs every build with the one ytm key (from the repository's secrets), so each
+    // build installs over the last. Without it, builds use a throwaway debug key.
+    val keystore = System.getenv("YTM_KEYSTORE")
+    signingConfigs {
+        if (keystore != null) create("ytm") {
+            storeFile = file(keystore)
+            storePassword = System.getenv("YTM_KEYSTORE_PASSWORD")
+            keyAlias = "ytm"
+            keyPassword = System.getenv("YTM_KEYSTORE_PASSWORD")
+        }
+    }
     buildTypes {
         // The installed emulator image is 32-bit x86; release builds leave it out.
-        debug { ndk { abiFilters += "x86" } }
+        debug {
+            ndk { abiFilters += "x86" }
+            if (keystore != null) signingConfig = signingConfigs.getByName("ytm")
+        }
         release {
             isMinifyEnabled = false
             // ponytail: debug-signed release; add a real keystore before publishing.

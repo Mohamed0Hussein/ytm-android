@@ -99,6 +99,7 @@ class MainActivity : ComponentActivity() {
         Core.init(this)
         Playback.init(this)
         Downloads.init(this)
+        Updater.check()
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
         enableEdgeToEdge()
         val nav = Nav()

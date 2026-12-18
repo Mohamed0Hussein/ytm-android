@@ -271,6 +271,7 @@ fun HomeScreen(nav: Nav, modifier: Modifier) {
                         Column(Modifier.padding(start = 20.dp, top = 20.dp, end = 20.dp)) {
                             Wordmark(Modifier.padding(bottom = 10.dp).height(26.dp))
                             Text(greeting(), style = MaterialTheme.typography.displaySmall)
+                            UpdateCard(Modifier.padding(top = 16.dp))
                         }
                     }
                 }
@@ -510,6 +511,10 @@ fun AboutScreen(nav: Nav, modifier: Modifier) {
                     Wordmark(Modifier.height(56.dp))
                     Text("Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", color = Ink.dim, modifier = Modifier.padding(top = 16.dp))
                 }
+            }
+            item {
+                Text("Updates", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 28.dp, bottom = 12.dp))
+                UpdateCard(quiet = false)
             }
             item {
                 Text("Built on ytm-rs", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 28.dp))

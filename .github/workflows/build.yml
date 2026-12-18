@@ -48,8 +48,26 @@ jobs:
           export ANDROID_NDK_HOME="$ndk"
           cargo ndk -t arm64-v8a -P 26 -o ../app/src/main/jniLibs build --release
 
+      # One key signs every build, so the app (and its in-app updater) can install each over the last.
+      # main must have it: a release signed with another key couldn't update anyone's phone.
+      - name: Set up the signing key
+        env:
+          KEYSTORE: ${{ secrets.YTM_KEYSTORE }}
+        run: |
+          if [ -n "$KEYSTORE" ]; then
+            echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/ytm.p12"
+            echo "YTM_KEYSTORE=$RUNNER_TEMP/ytm.p12" >> "$GITHUB_ENV"
+          elif [ "$GITHUB_REF_NAME" = main ]; then
+            echo "::error::Add the YTM_KEYSTORE and YTM_KEYSTORE_PASSWORD secrets: main's releases must be signed with the ytm key."
+            exit 1
+          else
+            echo "::warning::No YTM_KEYSTORE secret: this build uses a throwaway key and won't install over other builds."
+          fi
+
       - name: Build the APK
         working-directory: ytm-android
+        env:
+          YTM_KEYSTORE_PASSWORD: ${{ secrets.YTM_KEYSTORE_PASSWORD }}
         run: ./gradlew assembleDebug --no-daemon
 
       - uses: actions/upload-artifact@v4

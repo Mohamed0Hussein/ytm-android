@@ -22,8 +22,14 @@ Download the latest `ytm-<version>-build-<n>.apk` from
 [Releases](https://github.com/Mohamed0Hussein/ytm-android/releases/latest) and open it on your
 phone (arm64). Every push to `main` publishes a new release.
 
-Builds are signed with a fresh key each time for now, so uninstall the previous build before
-installing a new one. Builds before 0.2.0 were called "ytm-rs" and install as a separate app.
+After that, ytm updates itself: when a newer build is out it says so on Home (and in
+Library › ⓘ), and **Update** downloads it and installs it over the old one, keeping your
+sign-in and downloads. The first time, Android asks you to let ytm install apps.
+
+Every release is signed with the same key (the `YTM_KEYSTORE` and `YTM_KEYSTORE_PASSWORD`
+secrets; main won't publish without them). Builds before that key were signed with a
+throwaway key, so uninstall one of those once before installing a signed build. Builds
+before 0.2.0 were called "ytm-rs" and install as a separate app.
 
 ## Build
 
