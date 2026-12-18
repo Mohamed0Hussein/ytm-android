@@ -271,8 +271,15 @@ object Playback {
         startJob?.cancel()
         val ready = prefetch?.takeIf { it.first == i }?.second
         dropPrefetch()
-        player.stop()
-        player.clearMediaItems()
+        // Keep the old item, paused, until the new one is ready, showing the new song's
+        // details meanwhile. An empty player reads as "stopped" to Android Auto, which then
+        // leaves its Now Playing screen on every skip.
+        if (player.mediaItemCount > 0) {
+            player.pause()
+            player.currentMediaItem?.let { old ->
+                player.replaceMediaItem(player.currentMediaItemIndex, old.buildUpon().setMediaMetadata(metadata(t)).build())
+            }
+        }
         loading.value = true
         startJob = scope.launch {
             try {
@@ -309,10 +316,11 @@ object Playback {
     }
 
     /** Where `t` plays from: its download, else the stream the core picks. */
+    private fun metadata(t: Track): MediaMetadata = MediaMetadata.Builder().setTitle(t.title).setArtist(t.artistLine)
+        .setAlbumTitle(t.album?.name).setArtworkUri(hiRes(t.thumb)?.let(Uri::parse)).build()
+
     private suspend fun resolve(t: Track): MediaItem {
-        val meta = MediaMetadata.Builder().setTitle(t.title).setArtist(t.artistLine)
-            .setAlbumTitle(t.album?.name).setArtworkUri(hiRes(t.thumb)?.let(Uri::parse)).build()
-        val b = MediaItem.Builder().setMediaId(t.id).setMediaMetadata(meta)
+        val b = MediaItem.Builder().setMediaId(t.id).setMediaMetadata(metadata(t))
         Downloads.file(t.id)?.let { return b.setUri(Uri.fromFile(it)).build() }
         val s = Core.obj("stream", "videoId" to t.id)
         val extras = Bundle().apply { putString("ua", s.optString("userAgent")) }
