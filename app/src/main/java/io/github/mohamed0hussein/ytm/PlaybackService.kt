@@ -18,6 +18,9 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
@@ -65,11 +68,24 @@ class PlaybackService : MediaLibraryService() {
 
     /** The songs under a folder of the browse tree. */
     private suspend fun songs(folder: String): List<Track> = when (folder) {
-        "home" -> shelves(Core.obj("home").optJSONArray("shelves")).filterIsInstance<Shelf.Songs>().flatMap { it.tracks }
+        "home" -> quickPicks()
         "liked" -> collection(Core.obj("playlist", "id" to "LM")).tracks
         "history" -> tracks(Core.arr("history")).distinctBy { it.id }
         "downloads" -> Downloads.saved.value
         else -> emptyList()
+    }
+
+    /**
+     * Quick picks for the car: the home feed's songs, then suggestions from their radios,
+     * up to [QUICK_PICKS] songs. Android Auto loads a folder whole (it asks for no more as
+     * it scrolls), so the list comes long instead, and fresh each time it's opened.
+     */
+    private suspend fun quickPicks(): List<Track> = coroutineScope {
+        val home = shelves(Core.obj("home").optJSONArray("shelves")).filterIsInstance<Shelf.Songs>().flatMap { it.tracks }.distinctBy { it.id }
+        val radios = home.take(RADIO_SEEDS).map { seed -> async { runCatching { tracks(Core.arr("radio", "videoId" to seed.id)) }.getOrDefault(emptyList()) } }.awaitAll()
+        // Seeds' radios taken in turns, so the suggestions mix rather than run one artist long.
+        val more = (0 until (radios.maxOfOrNull { it.size } ?: 0)).flatMap { i -> radios.mapNotNull { it.getOrNull(i) } }
+        (home + more).distinctBy { it.id }.take(QUICK_PICKS)
     }
 
     private inner class Tree : MediaLibrarySession.Callback {
@@ -151,6 +167,10 @@ class PlaybackService : MediaLibraryService() {
         "com.android.car.media",
     )
 }
+
+/** How many songs the car's Quick picks lists, and how many of them seed its suggestions. */
+private const val QUICK_PICKS = 100
+private const val RADIO_SEEDS = 3
 
 /** A song as the media session and Android Auto list it. */
 fun Track.toItem(): MediaItem = MediaItem.Builder().setMediaId(id).setMediaMetadata(

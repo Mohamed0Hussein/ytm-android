@@ -73,6 +73,7 @@ sealed interface Screen {
     data object Downloads : Screen
     data object History : Screen
     data object About : Screen
+    data object Import : Screen
 }
 
 /** Navigation: a tab, and the pages opened on top of it. */
@@ -102,7 +103,10 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val nav = Nav()
         setContent {
-            YtmTheme { App(nav, signIn = { startActivity(Intent(this, LoginActivity::class.java)) }) }
+            YtmTheme {
+                App(nav, signIn = { startActivity(Intent(this, LoginActivity::class.java)) },
+                    signInSpotify = { startActivity(Intent(this, LoginActivity::class.java).putExtra(LoginActivity.SPOTIFY, true)) })
+            }
         }
     }
 
@@ -121,7 +125,7 @@ class MainActivity : ComponentActivity() {
 
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-fun App(nav: Nav, signIn: () -> Unit) {
+fun App(nav: Nav, signIn: () -> Unit, signInSpotify: () -> Unit) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     val current by Playback.current.collectAsState()
     BackHandler(enabled = expanded || nav.stack.isNotEmpty()) { if (expanded) expanded = false else nav.back() }
@@ -156,6 +160,7 @@ fun App(nav: Nav, signIn: () -> Unit) {
                         Screen.Downloads -> DownloadsScreen(nav, m)
                         Screen.History -> HistoryScreen(nav, m)
                         Screen.About -> AboutScreen(nav, m)
+                        Screen.Import -> ImportScreen(nav, signIn, signInSpotify, m)
                         is Screen.Album -> CollectionScreen(nav, "album", s.id, m)
                         is Screen.Playlist -> CollectionScreen(nav, "playlist", s.id, m)
                         is Screen.Artist -> ArtistScreen(nav, s.id, m)

@@ -5,16 +5,70 @@
 pub mod backend;
 
 pub mod i18n {
-    /// No Fluent bundle on Android: messages surface as their ids (only errors use them).
-    pub fn text(id: &'static str) -> &'static str { id }
+    //! No Fluent bundle on Android. Messages the app shows (the Spotify transfer's) read in
+    //! English; any other surfaces as its id.
+
+    /// English text of the messages ytm-rs's Spotify transfer shows (locales/en-US).
+    const ENGLISH: &[(&str, &str)] = &[
+        ("sync-auto-hours", "Every 6 hours"),
+        ("sync-auto-off", "Off"),
+        ("sync-auto-start", "When the app starts"),
+        ("sync-error-empty", "Spotify returned an empty playlist, so nothing was removed"),
+        ("sync-error-other-account", "This playlist was synced with another YouTube Music sign-in"),
+        ("sync-error-remove", "Couldn't remove songs from the YouTube Music playlist"),
+        ("sync-nothing-to-review", "No songs are waiting for a review"),
+        ("sync-playlist-gone", "The YouTube Music playlist was deleted"),
+        ("transfer-error-account-changed", "Stopped: the YouTube Music account or channel changed"),
+        ("transfer-error-add", "Adding songs to the playlist failed"),
+        ("transfer-error-create", "Creating the playlist failed"),
+        ("transfer-error-expired", "Your Spotify sign-in has expired. Sign in to Spotify again"),
+        ("transfer-error-library-sign-in", "Spotify didn't return your library; sign in to Spotify again"),
+        ("transfer-error-like", "Liking songs failed"),
+        ("transfer-error-liked-sign-in", "Spotify didn't return Liked Songs; sign in to Spotify again"),
+        ("transfer-error-liked-signed-out", "Sign in to Spotify to copy your Liked Songs"),
+        ("transfer-error-no-songs", "That Spotify playlist has no songs"),
+        ("transfer-error-none-found", "None of the songs were found on YouTube Music"),
+        ("transfer-error-not-answering", "Liking songs failed: YouTube Music stopped answering"),
+        ("transfer-error-not-playlist-link", "That isn't a playlist link"),
+        ("transfer-error-not-spotify-link", "That isn't an open.spotify.com link"),
+        ("transfer-error-not-spotify-playlist", "That isn't a Spotify playlist link"),
+        ("transfer-error-playlist-not-found", "Spotify couldn't find that playlist. If it's private, sign in to Spotify first"),
+        ("transfer-error-progress-saved", "{ $error }. Your progress is saved; try again to pick up where it stopped."),
+        ("transfer-error-read-library", "Couldn't read your Spotify library: { $error }"),
+        ("transfer-error-read-liked", "Reading your Liked Music failed"),
+        ("transfer-error-save-sign-in", "Couldn't save the Spotify sign-in: { $error }"),
+        ("transfer-error-signed-out", "YouTube Music signed you out; sign in again and try again"),
+        ("transfer-from-spotify", "{ $name } from Spotify"),
+        ("transfer-liked-songs", "Liked Songs"),
+        ("transfer-youtube-sign-in", "Sign in to YouTube Music first"),
+    ];
+
+    pub fn text(id: &'static str) -> &'static str {
+        ENGLISH.iter().find(|(k, _)| *k == id).map_or(id, |(_, v)| v)
+    }
+    /// `{ $name }` placeholders filled from `args`; an id without English text lists them.
     pub fn format(id: &'static str, args: &[(&'static str, String)]) -> String {
-        let mut s = id.to_owned();
-        for (k, v) in args { s.push_str(&format!(" {k}={v}")); }
+        let english = text(id);
+        let mut s = english.to_owned();
+        for (k, v) in args {
+            if english == id {
+                s.push_str(&format!(" {k}={v}"));
+            } else {
+                s = s.replace(&format!("{{ ${k} }}"), v);
+            }
+        }
         s
     }
     pub fn arg<T: ToString>(v: T) -> String { v.to_string() }
     pub fn decimal(n: &str) -> String { n.to_owned() }
     pub fn content_language_name(code: &str) -> String { code.to_owned() }
+}
+
+/// The desktop app's sign-in windows keep a browser profile; Android's WebView keeps none here.
+pub mod login {
+    pub fn forget(profile_dir: &std::path::Path) {
+        let _ = std::fs::remove_dir_all(profile_dir);
+    }
 }
 
 /// Secrets as files in the app's private data dir (sandboxed per app on Android).
@@ -70,6 +124,8 @@ pub mod proxy {
     pub struct Setting;
     impl Setting { pub fn resolve(&self) -> Option<url::Url> { None } }
     pub fn active() -> &'static Setting { &Setting }
+    /// The proxy settings for a client of its own (Spotify's): none on Android.
+    pub fn apply(b: reqwest::ClientBuilder) -> reqwest::ClientBuilder { b }
     pub fn can_switch_exit() -> bool { false }
     pub async fn new_circuit(_available: impl AsyncFn(&reqwest::Client) -> bool) -> bool { false }
     pub fn http() -> reqwest::Client {

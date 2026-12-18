@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.LibraryAdd
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
@@ -437,6 +438,11 @@ fun LibraryScreen(nav: Nav, signIn: () -> Unit, modifier: Modifier) {
                     if (signedIn) Tile(Icons.Rounded.Favorite, "Liked", Color(0xFF6D1B4B), Modifier.weight(1f)) { nav.open(Screen.Playlist("LM")) }
                     Tile(Icons.Rounded.DownloadDone, "Downloads · ${saved.size}", Color(0xFF14465A), Modifier.weight(1f)) { nav.open(Screen.Downloads) }
                     if (signedIn) Tile(Icons.Rounded.History, "History", Color(0xFF4A3A12), Modifier.weight(1f)) { nav.open(Screen.History) }
+                }
+            }
+            item {
+                Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+                    Tile(Icons.Rounded.LibraryAdd, "Import from Spotify", Color(0xFF14532D), Modifier.weight(1f)) { nav.open(Screen.Import) }
                 }
             }
             if (signedIn) item {

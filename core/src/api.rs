@@ -3,15 +3,17 @@
 //! from `Dispatchers.IO`.
 
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use anyhow::{Context, anyhow, bail};
 use serde_json::{Value, json};
 
-use crate::backend::{ArtistPage, Collection};
+use crate::backend::{ArtistPage, Backend, Collection};
 use crate::innertube::{self, Want};
 use crate::jsc::Solver;
 use crate::model::Track;
+use crate::transfer::spotify::Source;
+use crate::transfer::{Account, Decision, Dest, Phase, Search, Transfer};
 use crate::webmusic::{self, Session};
 use crate::ytm::{self, Filter};
 use crate::ytmapi::Api;
@@ -20,7 +22,9 @@ use crate::{lyrics, proxy};
 struct Core {
     data_dir: PathBuf,
     rt: tokio::runtime::Runtime,
-    api: Api,
+    api: Arc<Api>,
+    /// ytm-rs's Spotify transfer, run on `rt` (see `transfer_state`).
+    transfer: Arc<Transfer>,
     solver: Solver,
     lyrics: lyrics::Client,
 }
@@ -39,7 +43,8 @@ pub fn init(data_dir: &Path) -> anyhow::Result<()> {
     let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(4).enable_all().build()?;
     // lyrics::Client sweeps its cache on a tokio task: build it inside the runtime.
     let lyrics = rt.block_on(async { lyrics::Client::new(proxy::http(), data_dir) });
-    let _ = CORE.set(Core { data_dir: data_dir.to_owned(), rt, api: Api::new(data_dir), solver: Solver::new(data_dir), lyrics });
+    let transfer = Transfer::new(data_dir, Arc::new(|| {}));
+    let _ = CORE.set(Core { data_dir: data_dir.to_owned(), rt, api: Arc::new(Api::new(data_dir)), transfer, solver: Solver::new(data_dir), lyrics });
     Ok(())
 }
 
@@ -136,8 +141,124 @@ async fn dispatch(c: &Core, method: &str, a: &Value) -> anyhow::Result<Value> {
             json!(true)
         }
         "rating" => json!(ytm::song_rating(api, str_arg(a, "videoId")?).await?.map(|r| format!("{r:?}"))),
+
+        // Import from Spotify (ytm-rs's transfer). The app polls `transferState`.
+        "transferState" => transfer_state(c),
+        "spotifySignIn" => {
+            c.transfer.set_cookie(Some(str_arg(a, "cookie")?.to_owned()), &backend(c));
+            transfer_state(c)
+        }
+        "spotifySignOut" => {
+            c.transfer.set_cookie(None, &backend(c));
+            transfer_state(c)
+        }
+        "spotifyLookUp" => {
+            c.transfer.look_up(&backend(c), str_arg(a, "link")?);
+            transfer_state(c)
+        }
+        "transferStart" => {
+            let source = match str_arg(a, "source")? {
+                "liked" => Source::Liked,
+                id => Source::Playlist(id.to_owned()),
+            };
+            let dest = match a["toLiked"].as_bool().unwrap_or(false) {
+                true => Dest::Liked,
+                false => Dest::Playlist(str_arg(a, "name")?.to_owned()),
+            };
+            c.transfer.start(&backend(c), source, dest, a["resume"].as_bool().unwrap_or(false), false);
+            transfer_state(c)
+        }
+        "transferDecide" => {
+            let doubt = a["doubt"].as_u64().context("missing argument doubt")? as usize;
+            let decision = match str_arg(a, "decision")? {
+                "keep" => Decision::Keep,
+                "skip" => Decision::Skip,
+                _ => Decision::Pick(a["pick"].as_u64().context("missing argument pick")? as usize),
+            };
+            c.transfer.decide(doubt, decision);
+            transfer_state(c)
+        }
+        "transferFinishReview" => {
+            c.transfer.finish_review();
+            transfer_state(c)
+        }
+        "transferPause" => {
+            c.transfer.set_paused(a["paused"].as_bool().unwrap_or(true));
+            transfer_state(c)
+        }
+        "transferCancel" => {
+            c.transfer.cancel();
+            transfer_state(c)
+        }
+        "transferDismiss" => {
+            c.transfer.dismiss();
+            transfer_state(c)
+        }
         m => bail!("unknown method {m}"),
     })
+}
+
+fn backend(c: &Core) -> Backend {
+    Backend::new(c.api.clone(), c.rt.handle().clone())
+}
+
+fn entry(e: &crate::transfer::spotify::Entry) -> Value {
+    json!({ "key": e.source.key(), "name": e.name, "owner": e.owner, "count": e.count, "art": e.art })
+}
+
+/// Everything the import screen shows: the Spotify account, a pasted link's lookup, a
+/// transfer that can be resumed, and the running (or finished) transfer.
+fn transfer_state(c: &Core) -> Value {
+    let t = &c.transfer;
+    t.ensure_account(&backend(c));
+    let account = match &*t.account.lock().unwrap() {
+        Account::SignedOut => json!({ "state": "signedOut" }),
+        Account::Unknown | Account::Loading => json!({ "state": "loading" }),
+        Account::Failed(e) => json!({ "state": "failed", "error": e }),
+        Account::SignedIn { name, library } => json!({ "state": "signedIn", "name": name, "library": library.iter().map(entry).collect::<Vec<_>>() }),
+    };
+    let lookup = t.lookup.lock().unwrap().as_ref().map(|(link, found)| match found {
+        None => json!({ "link": link, "loading": true }),
+        Some(Ok(e)) => json!({ "link": link, "entry": entry(e) }),
+        Some(Err(e)) => json!({ "link": link, "error": e }),
+    });
+    let resumable = t.resumable.lock().unwrap().as_ref().map(|r| json!({
+        "key": r.source.key(), "name": r.name, "toLiked": r.dest == Dest::Liked, "searched": r.searched, "total": r.total,
+    }));
+    let job = t.job.lock().unwrap().as_ref().map(|j| {
+        let (phase, error) = match &j.phase {
+            Phase::Reading => ("reading", None),
+            Phase::Searching => ("searching", None),
+            Phase::Checking => ("checking", None),
+            Phase::Review => ("review", None),
+            Phase::Saving => ("saving", None),
+            Phase::Done => ("done", None),
+            Phase::Failed(e) => ("failed", Some(e.clone())),
+        };
+        let doubt = j.current_doubt().and_then(|k| {
+            let d = &j.doubts[k];
+            let song = j.tracks.get(d.index)?;
+            Some(json!({
+                "doubt": k, "song": song, "match": j.results.get(d.index).and_then(Search::track),
+                "candidates": d.candidates, "videos": d.videos, "loading": d.loading,
+            }))
+        });
+        json!({
+            "name": j.name, "toLiked": j.dest == Dest::Liked, "phase": phase, "error": error,
+            "paused": j.paused, "waiting": j.waiting, "read": [j.read.0, j.read.1],
+            "searched": j.searched(), "total": j.results.len(), "eta": j.eta(),
+            "found": j.count(|r| matches!(r, Search::Found(_))),
+            "unsure": j.count(|r| matches!(r, Search::Unsure(_))),
+            "missing": j.count(|r| matches!(r, Search::Missing)),
+            "notSongs": j.not_songs, "saving": [j.saving.0, j.saving.1],
+            "doubts": j.doubts.len(), "decided": j.doubts.iter().filter(|d| d.decision.is_some()).count(),
+            "doubt": doubt,
+            "summary": j.summary.as_ref().map(|s| json!({
+                "added": s.added, "duplicates": s.duplicates, "already": s.already, "playlists": s.playlists,
+            })),
+        })
+    });
+    json!({ "account": account, "lookup": lookup, "resumable": resumable, "job": job, "youtubeSignedIn": c.api.account().is_some() })
 }
 
 fn collection(c: Collection) -> Value {

@@ -5,7 +5,7 @@
 #![allow(dead_code, unused_imports)]
 
 mod shim;
-pub(crate) use shim::{backend, cache, deeplink, i18n, proxy, themes_site, turnstile, vault};
+pub(crate) use shim::{backend, cache, deeplink, i18n, login, proxy, themes_site, turnstile, vault};
 
 macro_rules! tr {
     ($id:literal) => { $crate::i18n::text($id) };
@@ -31,6 +31,7 @@ pub fn unix_secs() -> u64 { unix_ms() / 1000 }
 #[path = "../../../ytm-rs/src/quality.rs"] pub(crate) mod quality;
 #[path = "../../../ytm-rs/src/lyrics.rs"] pub(crate) mod lyrics;
 #[path = "../../../ytm-rs/src/lyrics_cache.rs"] pub(crate) mod lyrics_cache;
+#[path = "../../../ytm-rs/src/transfer/mod.rs"] pub(crate) mod transfer;
 
 pub mod api;
 pub use api::call;
