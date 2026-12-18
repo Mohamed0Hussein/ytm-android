@@ -128,7 +128,7 @@ fun TrackRow(list: List<Track>, i: Int, nav: Nav, showThumb: Boolean = true, num
     val playing = cur?.id == t.id
     var menu by remember { mutableStateOf(false) }
     val bg by animateColorAsState(if (playing) Color.White.copy(alpha = 0.06f) else Color.Transparent, label = "row")
-    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).clip(RoundedCornerShape(12.dp)).background(bg)
+    Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp).clip(RoundedCornerShape(12.dp)).background(bg)
         .bouncy(0.98f, onLongClick = { menu = true }) { Playback.play(list, i, radio = list.size == 1) }
         .padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         when {
@@ -268,7 +268,7 @@ fun HomeScreen(nav: Nav, modifier: Modifier) {
             LazyColumn(state = state, contentPadding = PaddingValues(bottom = 24.dp), modifier = Modifier.statusBarsPadding()) {
                 item {
                     Rise {
-                        Column(Modifier.padding(start = 20.dp, top = 20.dp, end = 20.dp)) {
+                        Column(Modifier.padding(start = 20.dp, top = 24.dp, end = 20.dp)) {
                             Wordmark(Modifier.padding(bottom = 10.dp).height(26.dp))
                             Text(greeting(), style = MaterialTheme.typography.displaySmall)
                             UpdateCard(Modifier.padding(top = 16.dp))
@@ -435,14 +435,14 @@ fun LibraryScreen(nav: Nav, signIn: () -> Unit, modifier: Modifier) {
                 }
             }
             item {
-                Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(Modifier.padding(horizontal = 20.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (signedIn) Tile(Icons.Rounded.Favorite, "Liked", Color(0xFF6D1B4B), Modifier.weight(1f)) { nav.open(Screen.Playlist("LM")) }
                     Tile(Icons.Rounded.DownloadDone, "Downloads · ${saved.size}", Color(0xFF14465A), Modifier.weight(1f)) { nav.open(Screen.Downloads) }
                     if (signedIn) Tile(Icons.Rounded.History, "History", Color(0xFF4A3A12), Modifier.weight(1f)) { nav.open(Screen.History) }
                 }
             }
             item {
-                Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+                Row(Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) {
                     Tile(Icons.Rounded.LibraryAdd, "Import from Spotify", Color(0xFF14532D), Modifier.weight(1f)) { nav.open(Screen.Import) }
                 }
             }
@@ -479,7 +479,7 @@ fun SimpleList(title: String, nav: Nav, tracks: List<Track>, empty: String) {
     val list = rememberLazyListState()
     Box(Modifier.fillMaxSize()) {
         LazyColumn(state = list, contentPadding = PaddingValues(bottom = 24.dp)) {
-            item { Text(title, style = MaterialTheme.typography.displaySmall, modifier = Modifier.statusBarsPadding().padding(start = 20.dp, top = 72.dp, bottom = 12.dp)) }
+            item { Text(title, style = MaterialTheme.typography.displaySmall, modifier = Modifier.statusBarsPadding().padding(start = 20.dp, top = 64.dp, bottom = 12.dp)) }
             if (tracks.isEmpty()) item { Text(empty, color = Ink.dim, modifier = Modifier.padding(20.dp)) }
             itemsIndexed(tracks, key = { _, t -> t.id }) { i, _ -> Box(Modifier.animateItem()) { Rise(i) { TrackRow(tracks, i, nav) } } }
         }
@@ -507,7 +507,7 @@ fun AboutScreen(nav: Nav, modifier: Modifier) {
     Box(modifier) {
         LazyColumn(state = list, contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp)) {
             item {
-                Column(Modifier.statusBarsPadding().padding(top = 80.dp, bottom = 8.dp)) {
+                Column(Modifier.statusBarsPadding().padding(top = 64.dp, bottom = 8.dp)) {
                     Wordmark(Modifier.height(56.dp))
                     Text("Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", color = Ink.dim, modifier = Modifier.padding(top = 16.dp))
                 }

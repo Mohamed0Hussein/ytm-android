@@ -29,10 +29,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -87,13 +89,15 @@ private val typography = Typography(
 @Composable
 fun YtmTheme(content: @Composable () -> Unit) = MaterialTheme(
     colorScheme = darkColorScheme(
-        primary = Ink.accent, onPrimary = Color.White, background = Ink.bg, surface = Ink.bg,
-        surfaceVariant = Ink.surface, onSurface = Ink.text, onSurfaceVariant = Ink.dim, outline = Ink.line,
-        surfaceContainer = Ink.surface, secondaryContainer = Ink.raised,
+        primary = Ink.accent, onPrimary = Color.White, background = Ink.bg, onBackground = Ink.text,
+        surface = Ink.bg, onSurface = Ink.text, surfaceVariant = Ink.surface, onSurfaceVariant = Ink.dim,
+        outline = Ink.line, surfaceContainer = Ink.surface, secondaryContainer = Ink.raised, onSecondaryContainer = Ink.text,
     ),
     typography = typography,
-    content = content,
-)
+) {
+    // Text and icons with no colour of their own take this one; Compose's default is black.
+    CompositionLocalProvider(LocalContentColor provides Ink.text, content = content)
+}
 
 // ---- Artwork ------------------------------------------------------------------------
 

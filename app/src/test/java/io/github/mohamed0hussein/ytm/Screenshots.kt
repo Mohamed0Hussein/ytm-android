@@ -1,0 +1,102 @@
+package io.github.mohamed0hussein.ytm
+
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import org.robolectric.RuntimeEnvironment
+import com.github.takahirom.roborazzi.captureRoboImage
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * Every screen, drawn with sample data in place of the Rust core, to check colours and
+ * spacing without a phone. Run ./gradlew :app:testDebugUnitTest; the pictures land in
+ * app/build/screenshots.
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = "w411dp-h891dp-xxhdpi")
+class Screenshots {
+    @get:Rule val compose = createComposeRule()
+
+    private fun song(n: Int) = JSONObject()
+        .put("id", "song$n").put("title", listOf("Midnight City", "Weightless", "Retrograde", "Holocene", "Breathe Me", "Nightcall", "Teardrop", "Motion Sickness")[n % 8])
+        .put("artists", JSONArray().put(JSONObject().put("name", listOf("M83", "Marconi Union", "James Blake", "Bon Iver")[n % 4]).put("id", "artist$n")))
+        .put("album", JSONObject().put("name", "An album").put("id", "album$n"))
+        .put("duration", 180 + n * 17).put("thumbs", JSONArray())
+
+    private fun songs(k: Int) = JSONArray().apply { repeat(k) { put(song(it)) } }
+
+    private fun card(n: Int, kind: String, round: Boolean = false) = JSONObject()
+        .put("title", listOf("Late Night Drive", "Focus Flow", "Hurry Up, We're Dreaming", "Discovery Mix", "Chill Hits")[n % 5])
+        .put("subtitle", "Playlist · YouTube Music").put("thumbs", JSONArray()).put("round", round)
+        .put("target", JSONObject().put(kind, "$kind$n"))
+
+    private fun cards(k: Int, kind: String, round: Boolean = false) = JSONArray().apply { repeat(k) { put(card(it, kind, round)) } }
+
+    private fun answer(method: String): Any = when (method) {
+        "home" -> JSONObject()
+            .put("chips", JSONArray().apply { listOf("Relax", "Energize", "Focus", "Workout").forEach { put(JSONObject().put("title", it).put("params", it)) } })
+            .put("shelves", JSONArray()
+                .put(JSONObject().put("title", "Quick picks").put("kind", JSONObject().put("Songs", JSONObject().put("tracks", songs(6)))))
+                .put(JSONObject().put("title", "Mixed for you").put("kind", JSONObject().put("Cards", cards(5, "Playlist")))))
+            .put("continuation", JSONObject.NULL)
+        "account" -> JSONObject().put("signedIn", true).put("name", "Sam").put("photo", "")
+        "library" -> JSONObject().put("playlists", cards(4, "Playlist")).put("albums", cards(4, "Album")).put("artists", cards(4, "Artist", true))
+        "search" -> JSONObject().put("tracks", songs(5)).put("artists", cards(3, "Artist", true)).put("albums", cards(4, "Album")).put("playlists", cards(3, "Playlist"))
+        "playlist", "album" -> JSONObject().put("id", "x").put("title", "Late Night Drive").put("subtitle", "Playlist · 42 songs · 2 hours")
+            .put("thumbs", JSONArray()).put("tracks", songs(10)).put("isAlbum", method == "album")
+        "artist" -> JSONObject().put("name", "M83").put("banner", JSONArray()).put("description", "M83 is a French electronic music project formed in Antibes in 2001.")
+            .put("top", songs(5)).put("releases", JSONArray().put(JSONObject().put("title", "Albums").put("cards", cards(4, "Album"))))
+            .put("similar", cards(4, "Artist", true))
+        "history" -> songs(8)
+        "transferState" -> JSONObject().put("youtubeSignedIn", true).put("account", JSONObject().put("state", "signedIn").put("name", "Sam")
+            .put("library", JSONArray().put(JSONObject().put("key", "liked").put("name", "Liked Songs").put("count", 812))
+                .put(JSONObject().put("key", "p1").put("name", "Road trip").put("owner", "Sam").put("count", 64))))
+        else -> JSONObject()
+    }
+
+    @Before fun fakeCore() {
+        Core.answer = { method, _ -> answer(method).toString() }
+        Playback.current.value = null
+    }
+
+    private fun shoot(name: String, screen: Screen, playing: Boolean = false, open: String? = null) {
+        if (playing) {
+            Playback.init(RuntimeEnvironment.getApplication())
+            Playback.queue.value = tracks(songs(3))
+            Playback.index.value = 0
+            Playback.current.value = track(song(0))
+        }
+        val nav = Nav().apply { if (screen in listOf(Screen.Home, Screen.Search, Screen.Library)) tab = screen else { tab = Screen.Library; open(screen) } }
+        compose.mainClock.autoAdvance = false
+        compose.setContent { YtmTheme { App(nav, signIn = {}, signInSpotify = {}) } }
+        repeat(30) { compose.mainClock.advanceTimeBy(100); Thread.sleep(20) }
+        open?.let {
+            compose.onNodeWithText(it).performClick()
+            repeat(30) { compose.mainClock.advanceTimeBy(100); Thread.sleep(20) }
+        }
+        compose.onRoot().captureRoboImage("build/screenshots/$name.png")
+    }
+
+    @Test fun home() = shoot("home", Screen.Home)
+    @Test fun search() = shoot("search", Screen.Search)
+    @Test fun library() = shoot("library", Screen.Library)
+    @Test fun playlist() = shoot("playlist", Screen.Playlist("x"))
+    @Test fun album() = shoot("album", Screen.Album("x"))
+    @Test fun artist() = shoot("artist", Screen.Artist("x"))
+    @Test fun history() = shoot("history", Screen.History)
+    @Test fun downloads() = shoot("downloads", Screen.Downloads)
+    @Test fun about() = shoot("about", Screen.About)
+    @Test fun import() = shoot("import", Screen.Import)
+    @Test fun miniPlayer() = shoot("mini-player", Screen.Home, playing = true)
+    @Test fun nowPlaying() = shoot("now-playing", Screen.Search, playing = true, open = "Midnight City")
+}

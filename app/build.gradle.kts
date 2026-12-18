@@ -45,6 +45,11 @@ android {
     }
     kotlin { jvmToolchain(17) }
     buildFeatures { compose = true; buildConfig = true }
+    // Screenshot tests: ./gradlew :app:testDebugUnitTest writes every screen to app/build/screenshots.
+    testOptions.unitTests {
+        isIncludeAndroidResources = true
+        all { it.systemProperty("roborazzi.test.record", "true") }
+    }
 }
 
 dependencies {
@@ -61,4 +66,11 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.4")
     implementation("androidx.palette:palette-ktx:1.0.0")
     implementation("io.coil-kt:coil-compose:2.7.0")
+
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.16")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi:1.46.1")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.46.1")
+    testImplementation("androidx.compose.ui:ui-test-junit4:$compose")
+    debugImplementation("androidx.compose.ui:ui-test-manifest:$compose")
 }

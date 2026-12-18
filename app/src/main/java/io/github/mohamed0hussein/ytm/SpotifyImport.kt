@@ -75,7 +75,7 @@ fun ImportScreen(nav: Nav, signIn: () -> Unit, signInSpotify: () -> Unit, modifi
     Box(modifier) {
         LazyColumn(state = list, contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp)) {
             item {
-                Text("Import from Spotify", style = MaterialTheme.typography.displaySmall, modifier = Modifier.statusBarsPadding().padding(top = 72.dp, bottom = 8.dp))
+                Text("Import from Spotify", style = MaterialTheme.typography.displaySmall, modifier = Modifier.statusBarsPadding().padding(top = 64.dp, bottom = 8.dp))
                 Text("Copies a Spotify playlist or your Liked Songs into YouTube Music.", color = Ink.dim, modifier = Modifier.padding(bottom = 12.dp))
             }
             error?.let { e -> item { Text(e, color = Color(0xFFFFB4AB), modifier = Modifier.padding(vertical = 8.dp)) } }
@@ -162,7 +162,10 @@ private fun ToLikedSwitch(on: Boolean, set: (Boolean) -> Unit) {
             Text("Like the songs instead", style = MaterialTheme.typography.titleMedium)
             Text("Off: a new private playlist with the same name.", color = Ink.dim, style = MaterialTheme.typography.labelMedium)
         }
-        Switch(on, set, colors = SwitchDefaults.colors(checkedTrackColor = Ink.accent))
+        Switch(on, set, modifier = Modifier.padding(start = 12.dp), colors = SwitchDefaults.colors(
+            checkedTrackColor = Ink.accent, checkedThumbColor = Color.White,
+            uncheckedTrackColor = Ink.raised, uncheckedThumbColor = Ink.dim, uncheckedBorderColor = Ink.faint,
+        ))
     }
 }
 
@@ -203,10 +206,10 @@ private fun EntryRow(e: JSONObject, onClick: () -> Unit) {
         }
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             Text(e.optString("name"), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val count = if (e.isNull("count")) "" else " · ${e.optInt("count")} songs"
-            Text(e.optString("owner") + count, color = Ink.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val count = if (e.isNull("count")) null else "${e.optInt("count")} songs"
+            Text(listOfNotNull(e.optString("owner").takeIf { it.isNotEmpty() && !e.isNull("owner") }, count).joinToString(" · "), color = Ink.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Text("Import", color = SpotifyGreen, style = MaterialTheme.typography.labelMedium)
+        Text("Import", color = SpotifyGreen, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(start = 8.dp, end = 4.dp))
     }
 }
 
