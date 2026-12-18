@@ -10,18 +10,18 @@ jobs:
     permissions:
       contents: write # to publish the release
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           path: ytm-android
 
       # core/ includes ytm-rs's sources by path from ../ytm-rs, at the commit the README names.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           repository: grapedjuice/ytm-rs
           ref: e7ccea1a48cab076272944c3f7ec4c24a2244f0d
           path: ytm-rs
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 17
