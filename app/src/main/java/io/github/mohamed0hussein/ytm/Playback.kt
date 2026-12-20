@@ -219,7 +219,7 @@ object Playback {
     private fun skip(dir: Int) = if (dir > 0) next() else previous()
 
     private fun seekBy(ms: Long) {
-        if (player.mediaItemCount == 0) return
+        if (player.mediaItemCount == 0 || switching) return
         val dur = player.duration
         val end = if (dur == C.TIME_UNSET) Long.MAX_VALUE else (dur - 1000).coerceAtLeast(0)
         player.seekTo((player.currentPosition + ms).coerceIn(0, end))
@@ -251,8 +251,13 @@ object Playback {
 
     fun next() { if (index.value + 1 < queue.value.size) start(index.value + 1) }
 
+    /** Whether the player still holds the song before the one being loaded (see [start]). */
+    private val switching get() = startJob?.isActive == true
+
     fun previous() {
-        if (player.currentPosition > 3000 || index.value <= 0) player.seekTo(0) else start(index.value - 1)
+        // While a skip loads, the player's position is the old song's: count it as the start.
+        val pos = if (switching) 0L else player.currentPosition
+        if (pos > 3000 || index.value <= 0) { if (!switching) player.seekTo(0) } else start(index.value - 1)
     }
 
     fun toggle() { if (player.isPlaying) player.pause() else player.play() }
@@ -269,7 +274,9 @@ object Playback {
         setIndex(i)
         error.value = null
         startJob?.cancel()
+        // The next song may still be resolving: take it over rather than cancel it with the rest.
         val ready = prefetch?.takeIf { it.first == i }?.second
+        if (ready != null) prefetch = null
         dropPrefetch()
         // Keep the old item, paused, until the new one is ready, showing the new song's
         // details meanwhile. An empty player reads as "stopped" to Android Auto, which then
