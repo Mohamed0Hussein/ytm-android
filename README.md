@@ -15,6 +15,9 @@ running natively on the phone.
   ("play …"); lyrics follow along in the title line. Hold the car's next/previous button to scrub.
 - **Google sign-in** for your library, liked songs, history and likes.
 - **Downloads** for offline play.
+- **Played songs kept on the phone** (1–10 GB, least recently played first, in About › Storage):
+  a song played again starts at once and plays offline, and the next song is loaded from
+  halfway through the one playing.
 
 ## Install
 

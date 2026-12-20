@@ -66,6 +66,7 @@ class Screenshots {
 
     @Before fun fakeCore() {
         Core.answer = { method, _ -> answer(method).toString() }
+        AudioCache.init(RuntimeEnvironment.getApplication())
         Playback.current.value = null
         Updater.state.value = Updater.State.Idle
     }

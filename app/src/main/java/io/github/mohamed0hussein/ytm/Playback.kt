@@ -15,6 +15,7 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
@@ -62,6 +63,7 @@ object Playback {
     fun init(ctx: Context) {
         if (::player.isInitialized) return
         appCtx = ctx.applicationContext
+        AudioCache.init(appCtx)
         player = ExoPlayer.Builder(appCtx)
             .setMediaSourceFactory(UaSourceFactory(appCtx))
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
@@ -108,6 +110,31 @@ object Playback {
             override fun prepare() { if (player.mediaItemCount > 0) player.prepare() }
         }
         scope.launch { carLyricsLoop() }
+        scope.launch { loadAheadLoop() }
+    }
+
+    // ---- Loading the next song ahead ----
+
+    /** From halfway through a song, the next one is downloaded into [AudioCache], so it starts at once. */
+    private const val LOAD_AHEAD_AT = 0.5
+    private var loadAhead: Pair<String, Job>? = null
+
+    private suspend fun loadAheadLoop() {
+        while (true) {
+            delay(1000)
+            val dur = player.duration
+            if (switching || !player.isPlaying || dur == C.TIME_UNSET || dur <= 0) continue
+            if (player.currentPosition < dur * LOAD_AHEAD_AT) continue
+            val n = index.value + 1
+            val next = queue.value.getOrNull(n) ?: continue
+            if (loadAhead?.first == next.id) continue
+            loadAhead?.second?.cancel()
+            prefetchNext()
+            val d = prefetch?.takeIf { it.first == n }?.second ?: continue
+            loadAhead = next.id to scope.launch {
+                runCatching { AudioCache.fill(appCtx, d.await()) }
+            }
+        }
     }
 
     // ---- Songs controllers may ask for by id ----
@@ -274,6 +301,8 @@ object Playback {
         setIndex(i)
         error.value = null
         startJob?.cancel()
+        // A song loading ahead that isn't the one now wanted next stops; the player reads what it got.
+        loadAhead?.let { (id, job) -> if (queue.value.getOrNull(i + 1)?.id != id) { job.cancel(); loadAhead = null } }
         // The next song may still be resolving: take it over rather than cancel it with the rest.
         val ready = prefetch?.takeIf { it.first == i }?.second
         if (ready != null) prefetch = null
@@ -329,12 +358,18 @@ object Playback {
     private suspend fun resolve(t: Track): MediaItem {
         val b = MediaItem.Builder().setMediaId(t.id).setMediaMetadata(metadata(t))
         Downloads.file(t.id)?.let { return b.setUri(Uri.fromFile(it)).build() }
+        // Kept whole from an earlier play: no stream to look up, and no network needed.
+        AudioCache.whole(t.id, b)?.let { return it }
         val s = Core.obj("stream", "videoId" to t.id)
         val extras = Bundle().apply { putString("ua", s.optString("userAgent")) }
         b.setRequestMetadata(MediaItem.RequestMetadata.Builder().setExtras(extras).build())
         return when (s.getString("kind")) {
             "hls" -> b.setUri(Uri.fromFile(File(s.getString("path")))).setMimeType(MimeTypes.APPLICATION_M3U8).build()
-            else -> b.setUri(s.getString("url")).build()
+            else -> {
+                val size = if (s.isNull("size")) null else s.optLong("size").takeIf { it > 0 }
+                AudioCache.key(t.id, size)?.let { b.setCustomCacheKey(it) }
+                b.setUri(s.getString("url")).build()
+            }
         }
     }
 }
@@ -348,7 +383,8 @@ private class UaSourceFactory(private val ctx: Context) : MediaSource.Factory {
     override fun createMediaSource(item: MediaItem): MediaSource {
         val ua = item.requestMetadata.extras?.getString("ua")
         val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true).apply { if (ua != null) setUserAgent(ua) }
-        val data = DefaultDataSource.Factory(ctx, http)
+        // A song with a cache key is read through the cache, and kept as it streams.
+        val data: DataSource.Factory = if (item.localConfiguration?.customCacheKey != null) AudioCache.dataSource(ctx, ua) else DefaultDataSource.Factory(ctx, http)
         return if (item.localConfiguration?.mimeType == MimeTypes.APPLICATION_M3U8)
             HlsMediaSource.Factory(data).createMediaSource(item)
         else ProgressiveMediaSource.Factory(data).createMediaSource(item)

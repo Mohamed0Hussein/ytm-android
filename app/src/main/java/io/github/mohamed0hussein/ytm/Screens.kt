@@ -526,6 +526,7 @@ fun AboutScreen(nav: Nav, modifier: Modifier) {
                 Text("Updates", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 28.dp, bottom = 12.dp))
                 UpdateCard(quiet = false)
             }
+            item { StorageSection() }
             item {
                 Text("Built on ytm-rs", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 28.dp))
                 Text("ytm runs ytm-rs's YouTube Music, stream and lyrics code on Android.", color = Ink.dim, modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
@@ -548,4 +549,22 @@ fun AboutScreen(nav: Nav, modifier: Modifier) {
 fun DownloadsScreen(nav: Nav, modifier: Modifier) {
     val saved by Downloads.saved.collectAsState()
     Box(modifier) { SimpleList("Downloads", nav, saved, "Nothing downloaded yet. Long-press a song › Download.") }
+}
+
+/** About › Storage: how much of the phone played songs may use, and clearing them. */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+@Composable
+fun StorageSection() {
+    val used by AudioCache.used.collectAsState()
+    var gb by remember { mutableIntStateOf(AudioCache.gb) }
+    Text("Storage", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 28.dp))
+    Text("Songs you play are kept on your phone, so playing one again starts at once and works offline. The least recently played go first.",
+        color = Ink.dim, modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        AudioCache.SIZES_GB.forEach { g -> Pill("$g GB", on = g == gb) { gb = g; AudioCache.gb = g } }
+    }
+    Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("Using ${android.text.format.Formatter.formatShortFileSize(LocalContext.current, used)}", color = Ink.dim, modifier = Modifier.weight(1f))
+        Pill("Clear", on = false) { AudioCache.clear() }
+    }
 }
