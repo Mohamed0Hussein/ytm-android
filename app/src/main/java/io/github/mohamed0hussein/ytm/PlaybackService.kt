@@ -31,7 +31,7 @@ import kotlinx.coroutines.launch
 
 /**
  * Background playback, the notification and lock screen, and Android Auto: a browse
- * tree (Quick picks, Liked songs, Downloads, History), search, and voice "play X".
+ * tree (Quick picks, Lyrics, Liked songs with History, Downloads), search, and voice "play X".
  */
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaLibraryService() {
@@ -51,6 +51,8 @@ class PlaybackService : MediaLibraryService() {
             combine(Playback.current, Playback.liked, Playback.shuffled, Playback.repeat) { t, l, sh, r -> buttons(t != null, l, sh, r) }
                 .collect { session?.setMediaButtonPreferences(it) }
         }
+        // The car's Lyrics list reloads as the song and its line change.
+        scope.launch { Playback.carLine.collect { session?.notifyChildrenChanged("lyrics", Int.MAX_VALUE, null) } }
     }
 
     /**
@@ -96,6 +98,12 @@ class PlaybackService : MediaLibraryService() {
     private fun folder(id: String, title: String) = MediaItem.Builder().setMediaId(id)
         .setMediaMetadata(MediaMetadata.Builder().setTitle(title).setIsBrowsable(true).setIsPlayable(false)
             .setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS).build()).build()
+
+    /** The browse tree's folders, by id. */
+    private val folders = mapOf(
+        "root" to "Aeri", "home" to "Quick picks", "lyrics" to "Lyrics", "liked" to "Liked songs",
+        "downloads" to "Downloads", "history" to "History",
+    ).mapValues { (id, title) -> folder(id, title) }
 
     /** The songs under a folder of the browse tree. */
     private suspend fun songs(folder: String): List<Track> = when (folder) {
@@ -152,27 +160,26 @@ class PlaybackService : MediaLibraryService() {
         }
 
         override fun onGetLibraryRoot(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, params: LibraryParams?) =
-            Futures.immediateFuture(LibraryResult.ofItem(folder("root", "Aeri"), params))
+            Futures.immediateFuture(LibraryResult.ofItem(folders.getValue("root"), params))
 
         override fun onGetChildren(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, parentId: String, page: Int, pageSize: Int, params: LibraryParams?) = future {
-            val items = if (parentId == "root") {
+            val items = if (parentId == "lyrics") Playback.lyricItems()
+            else if (parentId == "root") {
                 val signedIn = runCatching { Core.obj("account").optBoolean("signedIn") }.getOrDefault(false)
-                listOfNotNull(
-                    folder("home", "Quick picks"),
-                    if (signedIn) folder("liked", "Liked songs") else null,
-                    folder("downloads", "Downloads"),
-                    if (signedIn) folder("history", "History") else null,
-                )
+                // Auto shows four tabs at most, so History is inside Liked songs.
+                listOfNotNull("home", "lyrics", if (signedIn) "liked" else null, "downloads").map(folders::getValue)
             } else {
-                val list = songs(parentId)
+                // Liked songs still opens when they don't load, for the History inside it.
+                val list = if (parentId == "liked") runCatching { songs(parentId) }.getOrDefault(emptyList()) else songs(parentId)
                 Playback.remember(list)
-                list.map { it.toItem() }
+                (if (parentId == "liked") listOf(folders.getValue("history")) else emptyList()) + list.map { it.toItem() }
             }
             LibraryResult.ofItemList(ImmutableList.copyOf(items), params)
         }
 
         override fun onGetItem(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, mediaId: String) =
-            Futures.immediateFuture(Playback.known(mediaId)?.let { LibraryResult.ofItem(it.toItem(), null) } ?: LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE))
+            // Folders too: Media3 looks one up before it lets a car subscribe to its changes.
+            Futures.immediateFuture((folders[mediaId] ?: Playback.known(mediaId)?.toItem())?.let { LibraryResult.ofItem(it, null) } ?: LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE))
 
         override fun onSearch(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, query: String, params: LibraryParams?): ListenableFuture<LibraryResult<Void>> {
             scope.launch {

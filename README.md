@@ -28,8 +28,9 @@ name, ghost icon and themes.
   instrumental breaks and smooth scrolling, all styled by the theme. Tap a line to jump to it;
   scroll by hand and it waits a few seconds before following the song again.
 - **Background playback** with notification and lock-screen controls.
-- **Android Auto**: browse Quick picks, Liked songs, Downloads and History; search and voice
-  ("play …"); lyrics follow along in the title line. Hold the car's next/previous button to scrub.
+- **Android Auto**: browse Quick picks, Lyrics, Liked songs (with History inside) and Downloads;
+  search and voice ("play …"). The Lyrics tab lists the song's lines with the current one marked,
+  tap one to jump there; the line being sung also shows in the title. Hold the car's next/previous button to scrub.
   The player has Like, Start radio, Shuffle and Repeat buttons (the notification too), and
   its queue button lists the whole queue; tap a song there to play it.
 - **Google sign-in** for your library, liked songs, history and likes.
