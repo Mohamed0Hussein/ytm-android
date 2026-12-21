@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Dark from the first frame: no white flash before Compose draws. -->
-    <style name="Theme.Ytm" parent="@android:style/Theme.Material.NoActionBar">
-        <item name="android:windowBackground">@color/ytm_bg</item>
-        <item name="android:colorAccent">@color/ytm_accent</item>
+    <style name="Theme.Aeri" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/aeri_bg</item>
+        <item name="android:colorAccent">@color/aeri_accent</item>
     </style>
 </resources>

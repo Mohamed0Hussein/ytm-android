@@ -157,7 +157,7 @@ fun MiniPlayer(shared: SharedTransitionScope, scope: AnimatedVisibilityScope, on
         ) {
             err?.let { Text(it, color = Color(0xFFFFB4AB), style = MaterialTheme.typography.labelMedium, maxLines = 2, modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp)) }
             Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Art(track.thumb, Modifier.size(46.dp).sharedElement(rememberSharedContentState("art"), scope).clip(RoundedCornerShape(10.dp)), px = 226)
+                Art(track.thumb, Modifier.size(46.dp).sharedElement(rememberSharedContentState("art"), scope).clip(RoundedCornerShape(Ink.thumb)), px = 226)
                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                     AnimatedContent(track, transitionSpec = { (fadeIn(tween(300)) togetherWith fadeOut(tween(200))) }, label = "miniTitle") { tr ->
                         Column {
@@ -220,9 +220,7 @@ fun NowPlaying(shared: SharedTransitionScope, scope: AnimatedVisibilityScope, na
                 },
         ) {
             // Backdrop: the artwork, blurred and dimmed, over its own color.
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(tint, Color.Black))))
-            Art(track.thumb, Modifier.fillMaxSize().graphicsLayer { alpha = 0.45f }.blur(90.dp), px = 226)
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.15f), Color.Black.copy(alpha = 0.75f)))))
+            Backdrop(track, tint)
 
             Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 24.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
@@ -244,11 +242,13 @@ fun NowPlaying(shared: SharedTransitionScope, scope: AnimatedVisibilityScope, na
                                 // The cover breathes: full size playing, eased back when paused.
                                 val s by animateFloatAsState(if (playing) 1f else 0.86f, spring(dampingRatio = 0.55f, stiffness = 300f), label = "cover")
                                 AnimatedContent(track, transitionSpec = { (fadeIn(tween(400)) + scaleIn(initialScale = 0.92f)) togetherWith fadeOut(tween(250)) }, label = "cover") { tr ->
+                                    val shape = if (Ink.coverShape == "rounded") RoundedCornerShape(Ink.cover) else CircleShape
+                                    val turn = rememberRecordTurn(Ink.coverShape == "record" && playing)
                                     Art(tr.thumb, Modifier.fillMaxWidth().aspectRatio(1f)
                                         .sharedElement(rememberSharedContentState("art"), scope)
-                                        .graphicsLayer { scaleX = s; scaleY = s }
-                                        .shadow(32.dp, RoundedCornerShape(14.dp), ambientColor = tint, spotColor = tint)
-                                        .clip(RoundedCornerShape(14.dp)), px = 1080)
+                                        .graphicsLayer { scaleX = s; scaleY = s; rotationZ = turn }
+                                        .shadow(32.dp, shape, ambientColor = tint, spotColor = tint)
+                                        .clip(shape), px = 1080)
                                 }
                             }
                             1 -> LyricsView(track, pos)
@@ -284,6 +284,42 @@ fun NowPlaying(shared: SharedTransitionScope, scope: AnimatedVisibilityScope, na
             }
         }
     }
+}
+
+/**
+ * Now Playing's backdrop, as the theme sets it: the cover blurred (Aeri's animated warp
+ * is drawn still here), the cover itself behind a scrim, a wash of the accent, or plain.
+ */
+@Composable
+private fun Backdrop(track: Track, tint: Color) {
+    when (Ink.backdrop) {
+        "solid" -> Box(Modifier.fillMaxSize().background(Ink.bg))
+        "accent_gradient" -> Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(androidx.compose.ui.graphics.lerp(Ink.accent, Ink.bg, 0.55f), Ink.bg))))
+        "cover_fullbleed" -> {
+            Box(Modifier.fillMaxSize().background(Color.Black))
+            Art(track.thumb, Modifier.fillMaxSize().graphicsLayer { alpha = 0.3f + 0.4f * Ink.backdropBright }, px = 1080)
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.35f), Color.Black.copy(alpha = 0.9f)))))
+        }
+        else -> {
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(tint, Color.Black))))
+            Art(track.thumb, Modifier.fillMaxSize().graphicsLayer { alpha = 0.2f + 0.35f * Ink.backdropBright }.blur(90.dp), px = 226)
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.15f), Color.Black.copy(alpha = 0.75f)))))
+        }
+    }
+}
+
+/** A record cover's turn: once a minute while playing, holding still when paused. */
+@Composable
+private fun rememberRecordTurn(on: Boolean): Float {
+    val a = remember { Animatable(0f) }
+    LaunchedEffect(on) {
+        if (!on) return@LaunchedEffect
+        while (true) {
+            a.animateTo(a.value + 360f, androidx.compose.animation.core.tween(60_000, easing = androidx.compose.animation.core.LinearEasing))
+            a.snapTo(a.value % 360f)
+        }
+    }
+    return a.value
 }
 
 @Composable
@@ -442,7 +478,7 @@ private fun QueueRow(t: Track, current: Boolean, modifier: Modifier, onPlay: () 
         .background(if (current) Color.White.copy(alpha = 0.12f) else Color.Transparent)
         .bouncy(0.98f, onClick = onPlay).padding(start = 8.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Art(t.thumb, Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)), px = 120)
+        Art(t.thumb, Modifier.size(44.dp).clip(RoundedCornerShape(Ink.thumb)), px = 120)
         Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp)) {
             Text(t.title, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Color.White, style = MaterialTheme.typography.titleMedium)
             Text(t.artistLine, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.6f))

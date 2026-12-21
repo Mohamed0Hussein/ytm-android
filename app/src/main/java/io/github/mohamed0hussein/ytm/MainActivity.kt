@@ -46,6 +46,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -75,6 +76,7 @@ sealed interface Screen {
     data object History : Screen
     data object About : Screen
     data object Import : Screen
+    data object Themes : Screen
 }
 
 /** Navigation: a tab, and the pages opened on top of it. */
@@ -100,9 +102,10 @@ class MainActivity : ComponentActivity() {
         Core.init(this)
         Playback.init(this)
         Downloads.init(this)
+        Themes.init(this)
         Updater.check()
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
-        // Light status and navigation bar icons always: ytm is dark whatever the phone's theme.
+        // Light status and navigation bar icons always: Aeri is dark whatever the phone's theme.
         enableEdgeToEdge(SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         val nav = Nav()
         setContent {
@@ -131,6 +134,10 @@ class MainActivity : ComponentActivity() {
 fun App(nav: Nav, signIn: () -> Unit, signInSpotify: () -> Unit) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     val current by Playback.current.collectAsState()
+    // Themes whose accent is the cover's take it from each song's artwork.
+    val theme by Themes.current.collectAsState()
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(current?.thumb, theme) { Themes.coverAccent(current?.thumb?.let { artAccent(ctx, it) }) }
     BackHandler(enabled = expanded || nav.stack.isNotEmpty()) { if (expanded) expanded = false else nav.back() }
     SharedTransitionLayout(Modifier.fillMaxSize().background(Ink.bg)) {
         Box(Modifier.fillMaxSize()) {
@@ -164,6 +171,7 @@ fun App(nav: Nav, signIn: () -> Unit, signInSpotify: () -> Unit) {
                         Screen.History -> HistoryScreen(nav, m)
                         Screen.About -> AboutScreen(nav, m)
                         Screen.Import -> ImportScreen(nav, signIn, signInSpotify, m)
+                        Screen.Themes -> ThemesScreen(nav, m)
                         is Screen.Album -> CollectionScreen(nav, "album", s.id, m)
                         is Screen.Playlist -> CollectionScreen(nav, "playlist", s.id, m)
                         is Screen.Artist -> ArtistScreen(nav, s.id, m)

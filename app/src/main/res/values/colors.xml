@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ytm_accent">#7C5CFF</color>
-    <color name="ytm_bg">#09090B</color>
+    <!-- Aeri's own theme: its red, and its background. -->
+    <color name="aeri_accent">#FF4E45</color>
+    <color name="aeri_bg">#0C0A0E</color>
 </resources>

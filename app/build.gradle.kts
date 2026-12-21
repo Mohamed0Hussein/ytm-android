@@ -13,7 +13,7 @@ android {
         targetSdk = 36
         // CI numbers each build, so a newer build always installs over an older one.
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
-        versionName = "0.2.0"
+        versionName = "0.3.0"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
     // CI signs every build with the one ytm key (from the repository's secrets), so each
@@ -51,6 +51,15 @@ android {
         all { it.systemProperty("roborazzi.test.record", "true") }
     }
 }
+
+// Aeri's theme presets and their pictures, from the Aeri checkout next to this one (../ytm-rs,
+// the same one core/ is built from), so the themes keep in step with the desktop app.
+val aeriThemes = tasks.register<Copy>("aeriThemes") {
+    from(rootProject.file("../ytm-rs/assets/themes")) { include("presets/*.json", "covers/*.jpg") }
+    into(layout.buildDirectory.dir("generated/aeri/themes"))
+}
+android.sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/aeri"))
+tasks.named("preBuild") { dependsOn(aeriThemes) }
 
 dependencies {
     val compose = "1.9.0"

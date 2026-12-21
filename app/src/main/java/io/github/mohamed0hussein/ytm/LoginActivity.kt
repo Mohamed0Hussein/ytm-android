@@ -78,7 +78,7 @@ class LoginActivity : Activity() {
                 v.setPadding(bars.left, bars.top + margin, bars.right, bars.bottom + margin)
                 WindowInsets.CONSUMED
             }
-            // Light status bar icons over ytm's dark background.
+            // Light status bar icons over Aeri's dark background.
             window.insetsController?.setSystemBarsAppearance(0, WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS)
         } else frame.setPadding(0, margin, 0, margin)
         setContentView(frame)

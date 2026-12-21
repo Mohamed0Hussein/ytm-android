@@ -5,13 +5,13 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <!-- In-app updates: ytm installs newer builds of itself. -->
+    <!-- In-app updates: Aeri installs newer builds of itself. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
-        android:label="ytm"
+        android:label="Aeri"
         android:icon="@mipmap/ic_launcher"
-        android:theme="@style/Theme.Ytm">
+        android:theme="@style/Theme.Aeri">
         <!-- Android Auto: a media app, browsed and controlled through PlaybackService. -->
         <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/automotive_app_desc" />
         <activity android:name=".MainActivity" android:exported="true"

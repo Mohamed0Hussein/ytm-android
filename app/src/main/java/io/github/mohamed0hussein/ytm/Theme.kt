@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -66,15 +67,49 @@ import kotlinx.coroutines.withContext
 
 // ---- Palette and type ---------------------------------------------------------------
 
+/**
+ * The app's colours and roundness, set by the theme picked (see [Themes]); Compose redraws
+ * what reads them when they change.
+ */
 object Ink {
-    val bg = Color(0xFF09090B)
-    val surface = Color(0xFF141417)
-    val raised = Color(0xFF1D1D22)
-    val line = Color(0xFF26262C)
-    val text = Color(0xFFF4F4F5)
-    val dim = Color(0xFFA1A1AA)
-    val faint = Color(0xFF63636E)
-    val accent = Color(0xFF7C5CFF)
+    val DEFAULT_ACCENT = Color(0xFFFF4E45)
+    var bg by mutableStateOf(Color(0xFF0C0A0E))
+    var surface by mutableStateOf(Color(0xFF17151A))
+    var raised by mutableStateOf(Color(0xFF211E25))
+    var line by mutableStateOf(Color(0xFF2C2930))
+    var text by mutableStateOf(Color(0xFFF4F4F5))
+    var dim by mutableStateOf(Color(0xFFB2ACBA))
+    var faint by mutableStateOf(Color(0xFF6A6570))
+    var accent by mutableStateOf(DEFAULT_ACCENT)
+    /** For icons and text on the accent: dark on light accents (several themes use white). */
+    val onAccent: Color get() = if (accent.luminance() > 0.6f) Color.Black else Color.White
+    /** Roundness of cards, song thumbnails and the Now Playing cover. */
+    var card by mutableStateOf(14.dp)
+    var thumb by mutableStateOf(8.dp)
+    var cover by mutableStateOf(14.dp)
+    var coverShape by mutableStateOf("rounded")
+    /** Now Playing's backdrop (see [AeriTheme.background]) and its brightness. */
+    var backdrop by mutableStateOf("kawarp")
+    var backdropBright by mutableStateOf(0.85f)
+
+    fun applyTheme(t: AeriTheme, fixedAccent: Color?) {
+        accent = fixedAccent ?: accent.takeIf { t.accent == "cover" || t.accent == "system" } ?: DEFAULT_ACCENT
+        val base = t.solid
+        // A page washed with the accent, as Aeri's "accent" page background is.
+        bg = if (t.pageBg == "accent") lerp(base, accent, 0.06f) else base
+        surface = lerp(bg, Color.White, 0.055f)
+        raised = lerp(bg, Color.White, 0.10f)
+        line = lerp(bg, Color.White, 0.15f)
+        dim = t.textDim
+        faint = lerp(t.textDim, bg, 0.45f)
+        // Desktop pixels on a phone: a touch rounder, so the shapes read the same at arm's length.
+        card = (t.cardRadius * 1.5f).coerceIn(2f, 28f).dp
+        thumb = (t.thumbRadius * 1.5f).coerceIn(2f, 20f).dp
+        cover = (t.coverRadius * 1.5f).coerceIn(2f, 32f).dp
+        coverShape = t.coverShape
+        backdrop = t.background
+        backdropBright = t.npDim.coerceIn(0.1f, 1f)
+    }
 }
 
 private val typography = Typography(
@@ -89,7 +124,7 @@ private val typography = Typography(
 @Composable
 fun YtmTheme(content: @Composable () -> Unit) = MaterialTheme(
     colorScheme = darkColorScheme(
-        primary = Ink.accent, onPrimary = Color.White, background = Ink.bg, onBackground = Ink.text,
+        primary = Ink.accent, onPrimary = Ink.onAccent, background = Ink.bg, onBackground = Ink.text,
         surface = Ink.bg, onSurface = Ink.text, surfaceVariant = Ink.surface, onSurfaceVariant = Ink.dim,
         outline = Ink.line, surfaceContainer = Ink.surface, secondaryContainer = Ink.raised, onSecondaryContainer = Ink.text,
     ),
@@ -114,6 +149,15 @@ fun Art(url: String?, modifier: Modifier, px: Int = 544, contentScale: ContentSc
         modifier = modifier.background(Ink.raised),
         contentScale = contentScale,
     )
+}
+
+/** The artwork's liveliest colour, for themes whose accent follows the cover. */
+suspend fun artAccent(ctx: android.content.Context, url: String): Color? {
+    val req = ImageRequest.Builder(ctx).data(url).allowHardware(false).size(96).build()
+    val bmp = (ctx.imageLoader.execute(req).drawable as? BitmapDrawable)?.bitmap ?: return null
+    val p = withContext(Dispatchers.Default) { Palette.from(bmp).generate() }
+    val sw = p.vibrantSwatch ?: p.lightVibrantSwatch ?: p.mutedSwatch ?: p.dominantSwatch ?: return null
+    return Color(sw.rgb)
 }
 
 private val colorCache = HashMap<String, Color>()

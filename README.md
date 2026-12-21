@@ -1,12 +1,24 @@
-<p align="center"><img src="docs/brand/banner.png" alt="ytm" width="100%"></p>
+<div align="center">
+  <img src="docs/brand/aeri-ghost.png" alt="Aeri's ghost" width="96">
+  <h1>Aeri for Android</h1>
+  <p><strong>An unofficial Android port of <a href="https://github.com/grapedjuice/ytm-rs">Aeri</a>, the YouTube Music desktop app.</strong></p>
+</div>
 
-**ytm** is a YouTube Music player for Android: your home feed, search, albums, artists and
-playlists, synced lyrics, background playback, Android Auto and offline downloads, in a fast
-dark interface. Its music engine is [ytm-rs](https://github.com/grapedjuice/ytm-rs)'s Rust code,
-running natively on the phone.
+**Aeri for Android** is a YouTube Music player for Android: your home feed, search, albums,
+artists and playlists, synced lyrics, background playback, Android Auto and offline downloads.
+Its music engine is Aeri's own Rust code, running natively on the phone, and it takes Aeri's
+name, ghost icon and themes.
+
+> **Unofficial.** Aeri (formerly ytm-rs) is grapedjuice's desktop app. This port isn't made,
+> endorsed or supported by Aeri's developer: report its problems here, not to Aeri.
 
 ## Features
 
+- **Aeri's themes**: all of Aeri 0.5.0's presets (Aeri, Classic, Apple Music, Material 3, Burn,
+  Spinning Record and the community's ports), with their marketplace pictures, in Library › 🎨.
+  A theme sets the accent (fixed, the song's artwork, or Android's own), the page and Now
+  Playing backgrounds, dim text, and how round covers and thumbnails are. Animated
+  backgrounds and lyric effects are simpler than on the desktop.
 - **Home and search**: the home feed with its mood chips and paging; songs, albums, artists and playlists.
 - **Album, playlist and artist pages**, and a queue that keeps going with the song's radio. The
   player's Queue tab shows what's next: tap to play, swipe away to remove, drag to move, or
@@ -25,23 +37,26 @@ running natively on the phone.
 
 ## Install
 
-Download the latest `ytm-<version>-build-<n>.apk` from
+Download the latest `aeri-android-<version>-build-<n>.apk` from
 [Releases](https://github.com/Mohamed0Hussein/ytm-android/releases/latest) and open it on your
 phone (arm64). Every push to `main` publishes a new release.
 
-After that, ytm updates itself: when a newer build is out it says so on Home (and in
+After that, Aeri updates itself: when a newer build is out it says so on Home (and in
 Library › ⓘ), and **Update** downloads it and installs it over the old one, keeping your
-sign-in and downloads. The first time, Android asks you to let ytm install apps.
+sign-in and downloads. The first time, Android asks you to let Aeri install apps.
 
 Every release is signed with the same key (the `YTM_KEYSTORE` and `YTM_KEYSTORE_PASSWORD`
 secrets; main won't publish without them). Builds before that key were signed with a
 throwaway key, so uninstall one of those once before installing a signed build. Builds
-before 0.2.0 were called "ytm-rs" and install as a separate app.
+0.2.x were called "ytm" and update to Aeri in place; builds before 0.2.0 were called "ytm-rs"
+and install as a separate app.
 
 ## Build
 
 Needs Rust, the Android SDK + NDK (27), JDK 17, and `cargo install cargo-ndk`.
-Expects ytm-rs checked out next to this folder (`../ytm-rs`), tested at commit `e7ccea1a48cab076272944c3f7ec4c24a2244f0d`.
+Expects Aeri (the `grapedjuice/ytm-rs` repository) checked out next to this folder (`../ytm-rs`),
+at 0.5.0, commit `d3fdab8c9c035e435d59cfa459c09a79ec1e46cc`. The build copies its theme presets
+and their pictures from `../ytm-rs/assets/themes`.
 
 ```sh
 rustup target add aarch64-linux-android x86_64-linux-android i686-linux-android
@@ -58,7 +73,7 @@ download against the live service from the desktop. GitHub Actions
 
 ## How it's made
 
-- `core/` is a Rust library made of ytm-rs's `ytm.rs`, `ytmapi.rs`, `innertube.rs`, `webmusic.rs`,
+- `core/` is a Rust library made of Aeri's `ytm.rs`, `ytmapi.rs`, `innertube.rs`, `webmusic.rs`,
   `jsc.rs`, `lyrics.rs` and the rest of its model, **included by path from `../ytm-rs/src`**,
   unchanged. `src/shim/` replaces the desktop-only modules those files call (translations,
   OS keyring, proxy settings, disk cache, webview lyrics check). `src/api.rs` is the app's
@@ -67,8 +82,9 @@ download against the live service from the desktop. GitHub Actions
   (visionOS HLS signed out; the web player's 256 kbps stream with Premium), and a
   `MediaLibraryService` gives background playback, the notification, lock-screen controls and Android Auto.
 - `vendor/rquickjs-sys` is rquickjs-sys 0.14.0 plus Android bindings (see its `ANDROID.md`).
-- `docs/brand/` holds the mark (`mark.svg`), the banner and the social preview; the app's icons
-  are the same paths as vector drawables.
+- The icon is Aeri's ghost (`assets/icon/icon.png` in Aeri), on Aeri's dark background, with a
+  silhouette of it for Android's themed icons and the notification. `docs/brand/` still holds
+  the old ytm mark and banner, no longer used.
 
 ## Not done yet
 
@@ -78,5 +94,7 @@ download against the live service from the desktop. GitHub Actions
 
 ## Credits and licence
 
-ytm is built on [ytm-rs](https://github.com/grapedjuice/ytm-rs) and, like it, is free software
-under the [GNU GPL v3](LICENSE). ytm isn't made by or affiliated with YouTube or Google.
+Aeri for Android is an unofficial port of [Aeri](https://github.com/grapedjuice/ytm-rs) by
+grapedjuice, whose code, name, icon and themes it uses, and like Aeri it is free software under
+the [GNU GPL v3](LICENSE). The community themes are their creators', as credited in the app.
+Neither Aeri nor this port is made by or affiliated with YouTube or Google.

@@ -319,7 +319,7 @@ private fun LazyListScope.reviewItems(j: JSONObject, d: JSONObject, send: (Strin
 private fun CandidateRow(t: Track, video: Boolean, picked: Boolean, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (picked) Ink.raised else Color.Transparent).bouncy(0.98f, onClick = onClick).padding(8.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Art(t.thumb, Modifier.size(48.dp).clip(RoundedCornerShape(6.dp)), px = 120)
+        Art(t.thumb, Modifier.size(48.dp).clip(RoundedCornerShape(Ink.thumb)), px = 120)
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             Text(t.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(listOfNotNull(t.artistLine, t.album?.name, fmt(t.duration).ifEmpty { null }, if (video) "video" else null).joinToString(" · "),

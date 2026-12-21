@@ -67,11 +67,14 @@ class Screenshots {
     @Before fun fakeCore() {
         Core.answer = { method, _ -> answer(method).toString() }
         AudioCache.init(RuntimeEnvironment.getApplication())
+        Themes.init(RuntimeEnvironment.getApplication())
+        Themes.pick(Themes.all.value.first { it.id == Themes.DEFAULT })
         Playback.current.value = null
         Updater.state.value = Updater.State.Idle
     }
 
-    private fun shoot(name: String, screen: Screen, playing: Boolean = false, open: String? = null, then: String? = null) {
+    private fun shoot(name: String, screen: Screen, playing: Boolean = false, open: String? = null, then: String? = null, theme: String? = null) {
+        theme?.let { id -> Themes.pick(Themes.all.value.first { it.id == id }) }
         if (playing) {
             Playback.init(RuntimeEnvironment.getApplication())
             Playback.queue.value = tracks(songs(if (then != null) 8 else 3))
@@ -109,5 +112,11 @@ class Screenshots {
     }
     @Test fun miniPlayer() = shoot("mini-player", Screen.Home, playing = true)
     @Test fun nowPlaying() = shoot("now-playing", Screen.Search, playing = true, open = "Midnight City")
+    @Test fun themes() = shoot("themes", Screen.Themes)
+    @Test fun nowPlayingAppleMusic() = shoot("now-playing-apple-music", Screen.Search, playing = true, open = "Midnight City", theme = "apple-music")
+    @Test fun nowPlayingBurn() = shoot("now-playing-burn", Screen.Search, playing = true, open = "Midnight City", theme = "burn")
+    @Test fun nowPlayingSpinningRecord() = shoot("now-playing-spinning-record", Screen.Search, playing = true, open = "Midnight City", theme = "spinning-record")
+    @Test fun homeMaterial3() = shoot("home-material3", Screen.Home, theme = "material3")
+    @Test fun albumClassic() = shoot("album-classic", Screen.Album("x"), theme = "classic")
     @Test fun queue() = shoot("queue", Screen.Search, playing = true, open = "Midnight City", then = "Queue")
 }

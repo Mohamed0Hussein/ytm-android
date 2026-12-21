@@ -85,11 +85,11 @@ object Updater {
         return Release(build, o.optString("name"), apk.optString("browser_download_url"), apk.optLong("size"))
     }
 
-    /** Downloads [r] into an install session; Android asks the user to confirm unless ytm installed itself last time. */
+    /** Downloads [r] into an install session; Android asks the user to confirm unless Aeri installed itself last time. */
     fun install(context: Context, r: Release) {
         val app = context.applicationContext
         if (Build.VERSION.SDK_INT >= 26 && !app.packageManager.canRequestPackageInstalls()) {
-            // First time only: let ytm install apps, then tap Update again.
+            // First time only: let Aeri install apps, then tap Update again.
             context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${app.packageName}")))
             return
         }
@@ -109,7 +109,7 @@ object Updater {
                     c.readTimeout = 30_000
                     val total = c.contentLengthLong.takeIf { it > 0 } ?: r.size
                     c.inputStream.use { input ->
-                        session.openWrite("ytm.apk", 0, total.takeIf { it > 0 } ?: -1).use { out ->
+                        session.openWrite("aeri.apk", 0, total.takeIf { it > 0 } ?: -1).use { out ->
                             val buf = ByteArray(64 * 1024)
                             var done = 0L
                             while (true) {
@@ -142,10 +142,10 @@ class UpdateReceiver : BroadcastReceiver() {
                 val confirm: Intent? = intent.getParcelableExtra(Intent.EXTRA_INTENT)
                 confirm?.let { context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             }
-            PackageInstaller.STATUS_SUCCESS -> Unit // Android restarts ytm as the new version.
+            PackageInstaller.STATUS_SUCCESS -> Unit // Android restarts Aeri as the new version.
             PackageInstaller.STATUS_FAILURE_ABORTED -> Updater.state.value = release?.let { Updater.State.Available(it) } ?: Updater.State.Idle
             PackageInstaller.STATUS_FAILURE_CONFLICT, PackageInstaller.STATUS_FAILURE_INCOMPATIBLE ->
-                Updater.state.value = Updater.State.Failed("This copy of ytm was signed with an older key. Uninstall it once and install the update from GitHub; after that, updates install in place.", release)
+                Updater.state.value = Updater.State.Failed("This copy of Aeri was signed with an older key. Uninstall it once and install the update from GitHub; after that, updates install in place.", release)
             else -> Updater.state.value = Updater.State.Failed(intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "The update didn't install", release)
         }
     }
@@ -161,7 +161,7 @@ fun UpdateCard(modifier: Modifier = Modifier, quiet: Boolean = true) {
     var progress: Float? = null
     when (val st = s) {
         is Updater.State.Available -> {
-            text = "ytm build ${st.release.build} is ready"
+            text = "Aeri build ${st.release.build} is ready"
             action = "Update" to { Updater.install(context, st.release) }
         }
         is Updater.State.Downloading -> { text = "Downloading build ${st.release.build}…"; progress = st.progress }
@@ -171,7 +171,7 @@ fun UpdateCard(modifier: Modifier = Modifier, quiet: Boolean = true) {
             action = "Try again" to { st.release?.let { Updater.install(context, it) } ?: Updater.check() }
         }
         Updater.State.Checking -> if (quiet) return else text = "Checking for updates…"
-        Updater.State.UpToDate -> if (quiet) return else { text = "ytm is up to date"; action = "Check again" to Updater::check }
+        Updater.State.UpToDate -> if (quiet) return else { text = "Aeri is up to date"; action = "Check again" to Updater::check }
         Updater.State.Idle -> if (quiet) return else { text = "Updates come from GitHub releases"; action = "Check for updates" to Updater::check }
     }
     Column(modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Ink.raised).padding(16.dp)) {
@@ -185,7 +185,7 @@ fun UpdateCard(modifier: Modifier = Modifier, quiet: Boolean = true) {
 
 /**
  * Asks once per launch when a newer build is out, and stays up to show the download.
- * "Later" hides it until ytm is next opened; the card on Home still offers the update.
+ * "Later" hides it until Aeri is next opened; the card on Home still offers the update.
  */
 @Composable
 fun UpdatePrompt() {
@@ -200,7 +200,7 @@ fun UpdatePrompt() {
     when (val st = s) {
         is Updater.State.Available -> PromptDialog(
             "Update available",
-            "ytm build ${st.release.build} is ready. It installs over this one and keeps your sign-in and downloads.",
+            "Aeri build ${st.release.build} is ready. It installs over this one and keeps your sign-in and downloads.",
             "Update" to { Updater.install(context, st.release) }, "Later" to close,
         )
         is Updater.State.Downloading -> PromptDialog("Downloading build ${st.release.build}", null, null, "Hide" to close) {

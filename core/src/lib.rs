@@ -27,6 +27,7 @@ pub fn unix_secs() -> u64 { unix_ms() / 1000 }
 #[path = "../../../ytm-rs/src/jsc.rs"] pub(crate) mod jsc;
 #[path = "../../../ytm-rs/src/model.rs"] pub(crate) mod model;
 #[path = "../../../ytm-rs/src/link.rs"] pub(crate) mod link;
+#[path = "../../../ytm-rs/src/elsewhere.rs"] pub(crate) mod elsewhere;
 #[path = "../../../ytm-rs/src/locale.rs"] pub(crate) mod locale;
 #[path = "../../../ytm-rs/src/quality.rs"] pub(crate) mod quality;
 #[path = "../../../ytm-rs/src/lyrics.rs"] pub(crate) mod lyrics;

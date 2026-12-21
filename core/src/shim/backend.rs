@@ -186,6 +186,8 @@ pub struct ArtistPage {
     pub videos: Vec<Card>,
     /// Their songs in your library ("From your library"); signed in only.
     pub library: Vec<Card>,
+    /// The playlist with all of them (see `ytm::library_artist`).
+    pub library_list: Option<String>,
     pub playlists: Vec<Card>,
     pub similar: Vec<Card>,
 }
@@ -380,4 +382,16 @@ impl Backend {
     pub fn spawn<F: std::future::Future<Output = ()> + Send + 'static>(&self, f: F) {
         self.rt.spawn(f);
     }
+}
+
+/// Where a link leads (see `link` and `elsewhere`).
+pub enum LinkTo {
+    Page(Target),
+    Song(Track),
+    /// The song at this place in the album or playlist the link names.
+    InList(Target, Vec<Track>, usize),
+    /// Another service's song or album that no result surely is: what to search for.
+    Search(String),
+    /// A Spotify playlist's id, for the transfer.
+    Transfer(String),
 }

@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           repository: grapedjuice/ytm-rs
-          ref: e7ccea1a48cab076272944c3f7ec4c24a2244f0d
+          ref: d3fdab8c9c035e435d59cfa459c09a79ec1e46cc
           path: ytm-rs
 
       - uses: actions/setup-java@v5
@@ -72,7 +72,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ytm-apk
+          name: aeri-android-apk
           path: ytm-android/app/build/outputs/apk/debug/app-debug.apk
 
       # Each build becomes a release, tagged build-<run number>, with the APK attached:
@@ -84,14 +84,14 @@ jobs:
         run: |
           tag="build-${{ github.run_number }}"
           ver=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)
-          apk="ytm-$ver-$tag.apk"
+          apk="aeri-android-$ver-$tag.apk"
           cp app/build/outputs/apk/debug/app-debug.apk "$apk"
           if [ "$GITHUB_REF_NAME" = main ]; then kind=--latest; else kind=--prerelease; fi
           gh release create "$tag" "$apk" \
             --target "${{ github.sha }}" \
             $kind \
-            --title "ytm $ver (build ${{ github.run_number }})" \
-            --notes "ytm $ver, build of $(git log -1 --format=%h) on ${GITHUB_REF_NAME}: $(git log -1 --format=%s). arm64 phones."
+            --title "Aeri for Android $ver (build ${{ github.run_number }})" \
+            --notes "Aeri for Android $ver, an unofficial port of Aeri (grapedjuice/ytm-rs), not made or supported by Aeri's developer. Build of $(git log -1 --format=%h) on ${GITHUB_REF_NAME}: $(git log -1 --format=%s). arm64 phones."
 
           # A new main release replaces every older release, pre-releases included.
           if [ "$GITHUB_REF_NAME" = main ]; then

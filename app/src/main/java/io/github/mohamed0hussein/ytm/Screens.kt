@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -35,6 +36,9 @@ import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.foundation.border
 import androidx.compose.material.icons.rounded.LibraryAdd
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -134,7 +138,7 @@ fun TrackRow(list: List<Track>, i: Int, nav: Nav, showThumb: Boolean = true, num
         when {
             number != null -> Text("$number", style = MaterialTheme.typography.titleMedium, color = if (playing) Ink.accent else Ink.faint, modifier = Modifier.width(32.dp))
             showThumb -> Box {
-                Art(t.thumb, Modifier.size(52.dp).clip(RoundedCornerShape(8.dp)), px = 160)
+                Art(t.thumb, Modifier.size(52.dp).clip(RoundedCornerShape(Ink.thumb)), px = 160)
                 if (playing) Equalizer(Modifier.align(Alignment.Center))
             }
         }
@@ -157,7 +161,7 @@ fun TrackRow(list: List<Track>, i: Int, nav: Nav, showThumb: Boolean = true, num
 fun Equalizer(modifier: Modifier) {
     val playing by Playback.playing.collectAsState()
     val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "eq")
-    Row(modifier.size(52.dp).clip(RoundedCornerShape(8.dp)).background(Color.Black.copy(alpha = 0.55f)), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.size(52.dp).clip(RoundedCornerShape(Ink.thumb)).background(Color.Black.copy(alpha = 0.55f)), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
         listOf(380, 520, 300).forEach { ms ->
             val h by t.animateFloat(0.25f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(ms), androidx.compose.animation.core.RepeatMode.Reverse), label = "bar")
             Box(Modifier.padding(horizontal = 1.5.dp).width(3.dp).height((18 * if (playing) h else 0.25f).dp).clip(RoundedCornerShape(2.dp)).background(Ink.accent))
@@ -185,7 +189,7 @@ fun TrackMenu(t: Track, nav: Nav, open: Boolean, close: () -> Unit) {
 @Composable
 fun CardItem(c: Card, nav: Nav, size: Int = 150) {
     Column(Modifier.width(size.dp).bouncy { nav.open(c.target) }) {
-        Art(c.thumb, Modifier.size(size.dp).clip(if (c.round) CircleShape else RoundedCornerShape(14.dp)), px = 400)
+        Art(c.thumb, Modifier.size(size.dp).clip(if (c.round) CircleShape else RoundedCornerShape(Ink.card)), px = 400)
         Text(c.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp),
             modifier = Modifier.padding(top = 8.dp).fillMaxWidth(), textAlign = if (c.round) androidx.compose.ui.text.style.TextAlign.Center else null)
         if (!c.round) Text(c.subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium, color = Ink.dim)
@@ -342,7 +346,7 @@ fun CollectionScreen(nav: Nav, kind: String, id: String, modifier: Modifier) {
             LazyColumn(state = list, contentPadding = PaddingValues(bottom = 24.dp), modifier = Modifier.wash(tint, endY = 1800f)) {
                 item {
                     Column(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 56.dp).parallax(list), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Art(c.thumb, Modifier.size(240.dp).shadow(28.dp, RoundedCornerShape(16.dp)).clip(RoundedCornerShape(16.dp)), px = 720)
+                        Art(c.thumb, Modifier.size(240.dp).shadow(28.dp, RoundedCornerShape(Ink.card)).clip(RoundedCornerShape(Ink.card)), px = 720)
                         Text(c.title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 20.dp, start = 24.dp, end = 24.dp), maxLines = 2, overflow = TextOverflow.Ellipsis,
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                         Text(c.subtitle, color = Ink.dim, style = MaterialTheme.typography.bodyMedium, maxLines = 2, modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
@@ -354,7 +358,7 @@ fun CollectionScreen(nav: Nav, kind: String, id: String, modifier: Modifier) {
                         Box(Modifier.weight(1f))
                         Text("Download all", style = MaterialTheme.typography.labelMedium, color = Ink.dim, modifier = Modifier.clip(RoundedCornerShape(50)).clickable { c.tracks.forEach { Downloads.download(it) } }.padding(10.dp))
                         Box(Modifier.size(60.dp).clip(CircleShape).background(Ink.accent).bouncy(0.88f) { if (c.tracks.isNotEmpty()) Playback.play(c.tracks, radio = false) }, Alignment.Center) {
-                            Icon(Icons.Rounded.PlayArrow, "Play", tint = Color.White, modifier = Modifier.size(34.dp))
+                            Icon(Icons.Rounded.PlayArrow, "Play", tint = Ink.onAccent, modifier = Modifier.size(34.dp))
                         }
                     }
                 }
@@ -384,7 +388,7 @@ fun ArtistScreen(nav: Nav, id: String, modifier: Modifier) {
                             Text(a.name, style = MaterialTheme.typography.displaySmall.copy(fontSize = 44.sp, lineHeight = 46.sp))
                             Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Box(Modifier.size(56.dp).clip(CircleShape).background(Ink.accent).bouncy(0.88f) { if (a.top.isNotEmpty()) Playback.play(a.top, radio = false) }, Alignment.Center) {
-                                    Icon(Icons.Rounded.PlayArrow, "Play", tint = Color.White, modifier = Modifier.size(32.dp))
+                                    Icon(Icons.Rounded.PlayArrow, "Play", tint = Ink.onAccent, modifier = Modifier.size(32.dp))
                                 }
                                 RoundAction(Icons.Rounded.Shuffle, "Shuffle") { if (a.top.isNotEmpty()) Playback.play(a.top.shuffled(), radio = false) }
                             }
@@ -421,7 +425,7 @@ fun LibraryScreen(nav: Nav, signIn: () -> Unit, modifier: Modifier) {
             onDismissRequest = { askSignOut = false },
             containerColor = Ink.surface, titleContentColor = Ink.text, textContentColor = Ink.dim, shape = RoundedCornerShape(24.dp),
             title = { Text("Sign out?", style = MaterialTheme.typography.titleLarge) },
-            text = { Text("Signed in as ${acc.optString("name")}. Your library, likes and history leave ytm until you sign in again.", style = MaterialTheme.typography.bodyMedium) },
+            text = { Text("Signed in as ${acc.optString("name")}. Your library, likes and history leave Aeri until you sign in again.", style = MaterialTheme.typography.bodyMedium) },
             confirmButton = { androidx.compose.material3.TextButton({ askSignOut = false; scope.launch { runCatching { Core.any("signOut") }; epoch++ } }) { Text("Sign out", color = Color(0xFFFFB4AB)) } },
             dismissButton = { androidx.compose.material3.TextButton({ askSignOut = false }) { Text("Cancel", color = Ink.dim) } },
         )
@@ -429,7 +433,9 @@ fun LibraryScreen(nav: Nav, signIn: () -> Unit, modifier: Modifier) {
             item {
                 Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Library", style = MaterialTheme.typography.displaySmall, modifier = Modifier.weight(1f))
-                    Icon(Icons.Rounded.Info, "About ytm", tint = Ink.dim,
+                    Icon(Icons.Rounded.Palette, "Themes", tint = Ink.dim,
+                        modifier = Modifier.size(40.dp).clip(CircleShape).bouncy(0.85f) { nav.open(Screen.Themes) }.padding(8.dp))
+                    Icon(Icons.Rounded.Info, "About Aeri", tint = Ink.dim,
                         modifier = Modifier.padding(end = 8.dp).size(40.dp).clip(CircleShape).bouncy(0.85f) { nav.open(Screen.About) }.padding(8.dp))
                     if (signedIn) Art(acc.optString("photo"), Modifier.size(40.dp).clip(CircleShape).bouncy { askSignOut = true }, px = 120)
                 }
@@ -502,13 +508,19 @@ fun HistoryScreen(nav: Nav, modifier: Modifier) {
     Loaded(load("history", cache = false) { tracks(Core.arr("history")) }, modifier) { h -> SimpleList("History", nav, h.distinctBy { it.id }, "Nothing played yet.") }
 }
 
-/** The ytm wordmark (res/drawable/wordmark.xml) in the accent colour, at the height given. */
+/** Aeri's ghost and name, at the height given. */
 @Composable
-fun Wordmark(modifier: Modifier) =
-    Icon(painterResource(R.drawable.wordmark), "ytm", tint = Ink.accent, modifier = modifier.aspectRatio(72f / 46f))
+fun Wordmark(modifier: Modifier) = Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+    androidx.compose.foundation.Image(painterResource(R.drawable.aeri_ghost), null, Modifier.fillMaxHeight().aspectRatio(1f))
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxHeight()) {
+        val h = with(androidx.compose.ui.platform.LocalDensity.current) { maxHeight.toSp() }
+        Text("Aeri", color = Ink.text, fontSize = h * 0.72f, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+            modifier = Modifier.padding(start = 8.dp).align(Alignment.CenterStart))
+    }
+}
 
 private const val SOURCE_URL = "https://github.com/Mohamed0Hussein/ytm-android"
-private const val YTM_RS_URL = "https://github.com/grapedjuice/ytm-rs"
+private const val AERI_URL = "https://github.com/grapedjuice/ytm-rs"
 
 @Composable
 fun AboutScreen(nav: Nav, modifier: Modifier) {
@@ -526,19 +538,26 @@ fun AboutScreen(nav: Nav, modifier: Modifier) {
                 Text("Updates", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 28.dp, bottom = 12.dp))
                 UpdateCard(quiet = false)
             }
+            item {
+                val theme by Themes.current.collectAsState()
+                Text("Theme", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 28.dp))
+                Text("${theme?.name ?: "Aeri"}. Aeri's themes recolour the app and Now Playing.", color = Ink.dim, modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
+                Pill("Change theme", on = false) { nav.open(Screen.Themes) }
+            }
             item { StorageSection() }
             item {
-                Text("Built on ytm-rs", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 28.dp))
-                Text("ytm runs ytm-rs's YouTube Music, stream and lyrics code on Android.", color = Ink.dim, modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
-                Pill("ytm-rs on GitHub", on = false) { open.openUri(YTM_RS_URL) }
+                Text("An unofficial Android port of Aeri", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 28.dp))
+                Text("This app runs Aeri's YouTube Music, stream and lyrics code on Android, with Aeri's name, ghost and themes. Aeri is grapedjuice's desktop app (it used to be called ytm-rs); this port isn't made or supported by them, so report its problems here, not to Aeri.",
+                    color = Ink.dim, modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
+                Pill("Aeri on GitHub", on = false) { open.openUri(AERI_URL) }
             }
             item {
                 Text("Free software", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 28.dp))
-                Text("ytm is licensed under the GNU General Public License v3. You can read, change and share its source.", color = Ink.dim, modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
+                Text("This port is licensed under the GNU General Public License v3, like Aeri. You can read, change and share its source.", color = Ink.dim, modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
                 Pill("Source code", on = false) { open.openUri(SOURCE_URL) }
             }
             item {
-                Text("ytm isn't made by or affiliated with YouTube or Google.", color = Ink.faint, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 32.dp))
+                Text("Aeri isn't made by or affiliated with YouTube or Google.", color = Ink.faint, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 32.dp))
             }
         }
         BackBar("About", nav, list)
@@ -566,5 +585,68 @@ fun StorageSection() {
     Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("Using ${android.text.format.Formatter.formatShortFileSize(LocalContext.current, used)}", color = Ink.dim, modifier = Modifier.weight(1f))
         Pill("Clear", on = false) { AudioCache.clear() }
+    }
+}
+
+/**
+ * Aeri's themes, with the pictures from its theme marketplace. Picking one recolours the
+ * app at once and is kept. What a phone can't draw the same (animated backgrounds, lyric
+ * effects) is simplified.
+ */
+@Composable
+fun ThemesScreen(nav: Nav, modifier: Modifier) {
+    val all by Themes.all.collectAsState()
+    val current by Themes.current.collectAsState()
+    val list = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+    Box(modifier) {
+        androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+            androidx.compose.foundation.lazy.grid.GridCells.Fixed(2), state = list,
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(2) }) {
+                Column(Modifier.statusBarsPadding().padding(start = 4.dp, top = 64.dp, bottom = 4.dp)) {
+                    Text("Themes", style = MaterialTheme.typography.displaySmall)
+                    Text("Aeri's themes, including ones its community ported. Animated backgrounds and lyric effects are simpler on the phone.",
+                        color = Ink.dim, modifier = Modifier.padding(top = 6.dp))
+                }
+            }
+            items(all.size, key = { all[it].id }) { i -> ThemeTile(all[i], all[i].id == current?.id) { Themes.pick(all[i]) } }
+        }
+        Box(Modifier.fillMaxWidth()) { BackBarGrid("Themes", nav, list) }
+    }
+}
+
+@Composable
+private fun ThemeTile(t: AeriTheme, picked: Boolean, onClick: () -> Unit) {
+    val ring by animateColorAsState(if (picked) Ink.accent else Color.Transparent, label = "ring")
+    Column(Modifier.clip(RoundedCornerShape(14.dp)).bouncy(0.96f, onClick = onClick)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(1.6f).clip(RoundedCornerShape(14.dp)).background(t.solid)
+            .then(Modifier.background(Color.Transparent)).padding(0.dp)) {
+            // Aeri's own themes have no marketplace picture: its ghost on the theme's colours.
+            Themes.cover(t.id)?.let { androidx.compose.foundation.Image(it, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop) }
+                ?: Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Themes.hex(t.accent) ?: Ink.DEFAULT_ACCENT, t.solid))), Alignment.Center) {
+                    androidx.compose.foundation.Image(painterResource(R.drawable.aeri_ghost), null, Modifier.size(64.dp))
+                }
+            Box(Modifier.fillMaxSize().border(3.dp, ring, RoundedCornerShape(14.dp)))
+            if (picked) Icon(Icons.Rounded.Check, "In use", tint = Ink.onAccent,
+                modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).size(26.dp).clip(CircleShape).background(Ink.accent).padding(4.dp))
+        }
+        Text(t.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp, start = 2.dp))
+        Text(t.creators.joinToString(", ").ifEmpty { "Aeri" }, style = MaterialTheme.typography.labelMedium, color = Ink.dim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 2.dp))
+    }
+}
+
+/** [BackBar] for a grid. */
+@Composable
+private fun BackBarGrid(title: String, nav: Nav, list: androidx.compose.foundation.lazy.grid.LazyGridState) {
+    val solid by remember { derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 300 } }
+    val bg by animateColorAsState(if (solid) Ink.bg else Color.Transparent, label = "bar")
+    Row(Modifier.fillMaxWidth().background(bg).statusBarsPadding().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Rounded.ArrowBack, "Back", tint = Color.White,
+            modifier = Modifier.size(42.dp).clip(CircleShape).background(Color.Black.copy(alpha = if (solid) 0f else 0.35f)).bouncy(0.85f) { nav.back() }.padding(9.dp))
+        androidx.compose.animation.AnimatedVisibility(solid, enter = androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.fadeOut()) {
+            Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, modifier = Modifier.padding(start = 8.dp))
+        }
     }
 }

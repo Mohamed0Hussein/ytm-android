@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Android 12+ splash: the launcher icon on the app's background. -->
-    <style name="Theme.Ytm" parent="@android:style/Theme.Material.NoActionBar">
-        <item name="android:windowBackground">@color/ytm_bg</item>
-        <item name="android:colorAccent">@color/ytm_accent</item>
-        <item name="android:windowSplashScreenBackground">@color/ytm_bg</item>
+    <style name="Theme.Aeri" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/aeri_bg</item>
+        <item name="android:colorAccent">@color/aeri_accent</item>
+        <item name="android:windowSplashScreenBackground">@color/aeri_bg</item>
     </style>
 </resources>

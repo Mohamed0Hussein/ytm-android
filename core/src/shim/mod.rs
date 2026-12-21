@@ -127,6 +127,7 @@ pub mod proxy {
     /// The proxy settings for a client of its own (Spotify's): none on Android.
     pub fn apply(b: reqwest::ClientBuilder) -> reqwest::ClientBuilder { b }
     pub fn can_switch_exit() -> bool { false }
+    pub fn in_use() -> bool { false }
     pub async fn new_circuit(_available: impl AsyncFn(&reqwest::Client) -> bool) -> bool { false }
     pub fn http() -> reqwest::Client {
         static HTTP: OnceLock<reqwest::Client> = OnceLock::new();
@@ -138,6 +139,17 @@ pub mod proxy {
             .user_agent(UA)
             .build()
             .unwrap_or_default()).clone()
+    }
+    /// Google's "unusual traffic" page stopped a request.
+    #[derive(Debug)]
+    pub struct BotCheck;
+    impl std::fmt::Display for BotCheck {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str(crate::tr!("backend-bot-check")) }
+    }
+    impl std::error::Error for BotCheck {}
+    /// Whether a request failed at Google's bot check: `e` or what it came from is [`BotCheck`].
+    pub fn hit_bot_check(e: &(dyn std::error::Error + 'static)) -> bool {
+        std::iter::successors(Some(e), |e| e.source()).any(|e| e.is::<BotCheck>())
     }
     pub const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36";
 }
