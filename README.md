@@ -8,7 +8,9 @@ running natively on the phone.
 ## Features
 
 - **Home and search**: the home feed with its mood chips and paging; songs, albums, artists and playlists.
-- **Album, playlist and artist pages**, and a queue that keeps going with the song's radio.
+- **Album, playlist and artist pages**, and a queue that keeps going with the song's radio. The
+  player's Queue tab shows what's next: tap to play, swipe away to remove, drag to move, or
+  start a radio; shuffle and repeat sit beside the player's controls.
 - **Synced lyrics**, word by word or line by line. Tap a line to jump to it.
 - **Background playback** with notification and lock-screen controls.
 - **Android Auto**: browse Quick picks, Liked songs, Downloads and History; search and voice

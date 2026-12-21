@@ -21,6 +21,15 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material.icons.rounded.Radio
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.RepeatOne
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.zIndex
+import androidx.media3.common.Player
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -263,12 +272,14 @@ fun NowPlaying(shared: SharedTransitionScope, scope: AnimatedVisibilityScope, na
                 }
                 Gap(h = 18.dp)
                 SeekBar(pos, dur)
-                Row(Modifier.fillMaxWidth().padding(vertical = 18.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 18.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    ShuffleButton()
                     Icon(Icons.Rounded.SkipPrevious, "Previous", tint = Color.White, modifier = Modifier.size(56.dp).clip(CircleShape).bouncy(0.8f) { Playback.previous() }.padding(8.dp))
                     Box(Modifier.size(78.dp).shadow(20.dp, CircleShape).clip(CircleShape).background(Color.White), Alignment.Center) {
                         PlayIcon(playing, loading, size = 78, onDark = false)
                     }
                     Icon(Icons.Rounded.SkipNext, "Next", tint = Color.White, modifier = Modifier.size(56.dp).clip(CircleShape).bouncy(0.8f) { Playback.next() }.padding(8.dp))
+                    RepeatButton()
                 }
             }
         }
@@ -337,25 +348,141 @@ fun SeekBar(pos: Long, dur: Long) {
     }
 }
 
+/** Stable keys for the queue's rows: a song's id, and which time it appears if more than once. */
+private fun queueKeys(q: List<Track>): List<String> {
+    val seen = HashMap<String, Int>()
+    return q.map { t -> val n = seen.merge(t.id, 1, Int::plus)!!; "${t.id}#$n" }
+}
+
+/**
+ * The queue: the song playing, then what's next. Tap a song to play it, swipe it away to
+ * take it out, or drag it by its handle to move it. Start radio fills what's next with
+ * songs like this one.
+ */
 @Composable
 fun QueueView() {
     val queue by Playback.queue.collectAsState()
     val idx by Playback.index.collectAsState()
-    val state = rememberLazyListState(idx.coerceAtLeast(0))
+    val keys = remember(queue) { queueKeys(queue) }
+    val state = rememberLazyListState()
+    var dragging by remember { mutableStateOf<String?>(null) }
+    var dragY by remember { mutableFloatStateOf(0f) }
+    var rowH by remember { mutableFloatStateOf(1f) }
+    val upcoming = (queue.size - idx - 1).coerceAtLeast(0)
+
     LazyColumn(state = state, modifier = Modifier.fillMaxSize()) {
-        itemsIndexed(queue, key = { i, q -> "$i-${q.id}" }) { i, q ->
-            val past = i < idx
-            Row(Modifier.fillMaxWidth().animateItem().clip(RoundedCornerShape(10.dp))
-                .background(if (i == idx) Color.White.copy(alpha = 0.12f) else Color.Transparent)
-                .bouncy(0.98f) { Playback.jump(i) }.padding(8.dp).graphicsLayer { alpha = if (past) 0.45f else 1f },
-                verticalAlignment = Alignment.CenterVertically) {
-                Art(q.thumb, Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)), px = 120)
-                Column(Modifier.padding(start = 12.dp)) {
-                    Text(q.title, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Color.White, style = MaterialTheme.typography.titleMedium)
-                    Text(q.artistLine, maxLines = 1, style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.6f))
+        queue.getOrNull(idx)?.let { now ->
+            item(key = "h-now") { QueueHeading("Now playing") }
+            item(key = "now") { QueueRow(now, current = true, Modifier.animateItem()) }
+        }
+        item(key = "h-next") {
+            Row(Modifier.fillMaxWidth().padding(top = 22.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Next up", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                    Text(if (upcoming == 0) "Nothing after this song" else if (upcoming == 1) "1 song" else "$upcoming songs",
+                        style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.6f))
+                }
+                QueueChip(Icons.Rounded.Radio, "Start radio") { Playback.startRadio() }
+            }
+        }
+        for (i in idx + 1 until queue.size) {
+            val t = queue[i]
+            val key = keys[i]
+            item(key = key) {
+                val lifted = dragging == key
+                var swipe by remember { mutableFloatStateOf(0f) }
+                Box(
+                    (if (lifted) Modifier else Modifier.animateItem())
+                        .zIndex(if (lifted) 1f else 0f)
+                        .onSizeChanged { rowH = it.height.toFloat().coerceAtLeast(1f) }
+                        .graphicsLayer {
+                            translationY = if (lifted) dragY else 0f
+                            translationX = swipe
+                            alpha = 1f - (abs(swipe) / size.width).coerceIn(0f, 0.7f)
+                        }
+                        // Swipe sideways past a third of the width to take the song out.
+                        .pointerInput(key) {
+                            detectHorizontalDragGestures(
+                                onDragEnd = { if (abs(swipe) > size.width / 3f) Playback.queue.value.let { q -> queueKeys(q).indexOf(key).takeIf { it >= 0 }?.let(Playback::remove) }; swipe = 0f },
+                                onDragCancel = { swipe = 0f },
+                            ) { _, dx -> swipe += dx }
+                        },
+                ) {
+                    QueueRow(t, current = false, Modifier, onPlay = { queueKeys(Playback.queue.value).indexOf(key).takeIf { it >= 0 }?.let(Playback::jump) }) {
+                        Icon(Icons.Rounded.DragHandle, "Move", tint = Color.White.copy(alpha = 0.6f),
+                            modifier = Modifier.size(40.dp).pointerInput(key) {
+                                detectDragGestures(
+                                    onDragStart = { dragging = key; dragY = 0f },
+                                    onDragEnd = { dragging = null; dragY = 0f },
+                                    onDragCancel = { dragging = null; dragY = 0f },
+                                ) { change, d ->
+                                    change.consume()
+                                    dragY += d.y
+                                    // Past half a row: trade places with the neighbour, and carry on from there.
+                                    val pos = queueKeys(Playback.queue.value).indexOf(key)
+                                    if (dragY > rowH / 2 && pos + 1 < Playback.queue.value.size) { Playback.move(pos, pos + 1); dragY -= rowH }
+                                    else if (dragY < -rowH / 2 && pos - 1 > Playback.index.value) { Playback.move(pos, pos - 1); dragY += rowH }
+                                }
+                            }.padding(8.dp))
+                    }
                 }
             }
         }
+        item(key = "end") { Gap(h = 24.dp) }
+    }
+}
+
+@Composable
+private fun QueueHeading(text: String) =
+    Text(text, style = MaterialTheme.typography.titleMedium, color = Color.White, modifier = Modifier.padding(top = 6.dp, bottom = 6.dp))
+
+@Composable
+private fun QueueRow(t: Track, current: Boolean, modifier: Modifier, onPlay: () -> Unit = {}, trailing: @Composable () -> Unit = {}) {
+    Row(modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+        .background(if (current) Color.White.copy(alpha = 0.12f) else Color.Transparent)
+        .bouncy(0.98f, onClick = onPlay).padding(start = 8.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Art(t.thumb, Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)), px = 120)
+        Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp)) {
+            Text(t.title, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Color.White, style = MaterialTheme.typography.titleMedium)
+            Text(t.artistLine, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.6f))
+        }
+        trailing()
+    }
+}
+
+@Composable
+private fun QueueChip(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+    Row(Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.12f)).bouncy(0.94f, onClick = onClick)
+        .padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = Color.White, modifier = Modifier.size(18.dp))
+        Gap(w = 6.dp)
+        Text(label, style = MaterialTheme.typography.labelMedium, color = Color.White)
+    }
+}
+
+/** Shuffle what's next; on, it's lit and marked with a dot. */
+@Composable
+fun ShuffleButton() {
+    val on by Playback.shuffled.collectAsState()
+    ModeIcon(Icons.Rounded.Shuffle, if (on) "Shuffle off" else "Shuffle", on) { Playback.toggleShuffle() }
+}
+
+/** Repeat: off, the whole queue, this song. */
+@Composable
+fun RepeatButton() {
+    val mode by Playback.repeat.collectAsState()
+    ModeIcon(if (mode == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+        when (mode) { Player.REPEAT_MODE_ALL -> "Repeat this song"; Player.REPEAT_MODE_ONE -> "Repeat off"; else -> "Repeat" },
+        mode != Player.REPEAT_MODE_OFF) { Playback.cycleRepeat() }
+}
+
+@Composable
+private fun ModeIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, on: Boolean, onClick: () -> Unit) {
+    val c by animateColorAsState(if (on) Ink.accent else Color.White.copy(alpha = 0.75f), label = "mode")
+    Column(Modifier.size(48.dp).clip(CircleShape).bouncy(0.8f, onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        Icon(icon, label, tint = c, modifier = Modifier.size(26.dp))
+        Box(Modifier.padding(top = 3.dp).size(4.dp).clip(CircleShape).background(if (on) c else Color.Transparent))
     }
 }
 

@@ -72,6 +72,18 @@ class CarButtonsTest {
         assertEquals("song0", Playback.current.value?.id)
     }
 
+    @Test fun aSongTakenOutOrMovedChangesWhatsNext() {
+        Playback.remove(1) // the next song: song2 is next now
+        assertEquals(listOf("song2", "song3", "song4", "song5"), upcoming())
+        Playback.move(4, 1) // song5 to the front of what's next
+        assertEquals(listOf("song5", "song2", "song3", "song4"), upcoming())
+        Playback.remove(0) // the song playing can't be taken out
+        assertEquals("song0", Playback.current.value?.id)
+        // The player loads the new next song ahead.
+        until { Playback.player.mediaItemCount == 2 && Playback.player.getMediaItemAt(1).mediaId == "song5" }
+        assertEquals("song5", Playback.player.getMediaItemAt(1).mediaId)
+    }
+
     @Test fun repeatAllWrapsToTheFirstSong() {
         Playback.jump(5)
         until { Playback.player.currentMediaItem?.mediaId == "song5" }

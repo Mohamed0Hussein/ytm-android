@@ -71,10 +71,10 @@ class Screenshots {
         Updater.state.value = Updater.State.Idle
     }
 
-    private fun shoot(name: String, screen: Screen, playing: Boolean = false, open: String? = null) {
+    private fun shoot(name: String, screen: Screen, playing: Boolean = false, open: String? = null, then: String? = null) {
         if (playing) {
             Playback.init(RuntimeEnvironment.getApplication())
-            Playback.queue.value = tracks(songs(3))
+            Playback.queue.value = tracks(songs(if (then != null) 8 else 3))
             Playback.index.value = 0
             Playback.current.value = track(song(0))
         }
@@ -83,6 +83,10 @@ class Screenshots {
         compose.setContent { YtmTheme { App(nav, signIn = {}, signInSpotify = {}) } }
         repeat(30) { compose.mainClock.advanceTimeBy(100); Thread.sleep(20) }
         open?.let {
+            compose.onNodeWithText(it).performClick()
+            repeat(30) { compose.mainClock.advanceTimeBy(100); Thread.sleep(20) }
+        }
+        then?.let {
             compose.onNodeWithText(it).performClick()
             repeat(30) { compose.mainClock.advanceTimeBy(100); Thread.sleep(20) }
         }
@@ -105,4 +109,5 @@ class Screenshots {
     }
     @Test fun miniPlayer() = shoot("mini-player", Screen.Home, playing = true)
     @Test fun nowPlaying() = shoot("now-playing", Screen.Search, playing = true, open = "Midnight City")
+    @Test fun queue() = shoot("queue", Screen.Search, playing = true, open = "Midnight City", then = "Queue")
 }

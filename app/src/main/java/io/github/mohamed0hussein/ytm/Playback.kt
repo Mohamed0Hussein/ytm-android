@@ -344,6 +344,29 @@ object Playback {
         player.repeatMode = if (repeat.value == Player.REPEAT_MODE_ONE) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
     }
 
+    /** Take a song that hasn't played yet out of the queue. */
+    fun remove(i: Int) {
+        if (i <= index.value || i !in queue.value.indices) return
+        val gone = queue.value[i]
+        queue.value = queue.value.toMutableList().apply { removeAt(i) }
+        unshuffled = unshuffled?.let { l -> l.indexOfFirst { it.id == gone.id }.let { k -> if (k < 0) l else l.toMutableList().apply { removeAt(k) } } }
+        if (i == index.value + 1) nextChanged()
+    }
+
+    /** Move a song still to come to another place among those to come. */
+    fun move(from: Int, to: Int) {
+        val q = queue.value
+        if (from <= index.value || to <= index.value || from !in q.indices || to !in q.indices || from == to) return
+        queue.value = q.toMutableList().apply { add(to, removeAt(from)) }
+        if (minOf(from, to) == index.value + 1) nextChanged()
+    }
+
+    /** The song after the current one changed: stop loading the old one, load the new. */
+    private fun nextChanged() {
+        loadAhead?.second?.cancel(); loadAhead = null
+        dropPrefetch(); prefetchNext()
+    }
+
     private fun setUpcoming(rest: List<Track>) {
         queue.value = queue.value.take(index.value + 1) + rest
         loadAhead?.second?.cancel(); loadAhead = null
