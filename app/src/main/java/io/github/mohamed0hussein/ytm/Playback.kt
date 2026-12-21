@@ -6,6 +6,8 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.view.KeyEvent
 import androidx.annotation.OptIn
+import androidx.core.net.toFile
+import kotlinx.coroutines.withContext
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.ForwardingSimpleBasePlayer
@@ -20,6 +22,7 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.drm.DrmSessionManagerProvider
+import androidx.media3.exoplayer.hls.HlsDataSourceFactory
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
@@ -106,6 +109,7 @@ object Playback {
     /** From halfway through a song, the next one is downloaded into [AudioCache], so it starts at once. */
     private const val LOAD_AHEAD_AT = 0.5
     private var loadAhead: Pair<String, Job>? = null
+    private var filling: Pair<String, Job>? = null
 
     private suspend fun loadAheadLoop() {
         while (true) {
@@ -113,6 +117,12 @@ object Playback {
             val dur = player.duration
             if (switching || !player.isPlaying || dur == C.TIME_UNSET || dur <= 0) continue
             if (player.currentPosition < dur * LOAD_AHEAD_AT) continue
+            // This song's rest too (and what a seek jumped over), so it's kept whole even if skipped.
+            val item = player.currentMediaItem
+            if (item != null && item.mediaId != filling?.first) {
+                filling?.second?.cancel()
+                filling = item.mediaId to scope.launch { runCatching { AudioCache.fill(appCtx, item) } }
+            }
             val n = index.value + 1
             val next = queue.value.getOrNull(n) ?: continue
             if (loadAhead?.first == next.id) continue
@@ -507,7 +517,7 @@ object Playback {
         val b = MediaItem.Builder().setMediaId(t.id).setMediaMetadata(metadata(t))
         Downloads.file(t.id)?.let { return b.setUri(Uri.fromFile(it)).build() }
         // Kept whole from an earlier play: no stream to look up, and no network needed.
-        AudioCache.whole(t.id, b)?.let { return it }
+        withContext(Dispatchers.IO) { AudioCache.whole(t.id, b) }?.let { return it }
         val s = Core.obj("stream", "videoId" to t.id)
         val extras = Bundle().apply { putString("ua", s.optString("userAgent")) }
         b.setRequestMetadata(MediaItem.RequestMetadata.Builder().setExtras(extras).build())
@@ -529,13 +539,19 @@ private class UaSourceFactory(private val ctx: Context) : MediaSource.Factory {
     override fun setLoadErrorHandlingPolicy(p: LoadErrorHandlingPolicy) = this
     override fun getSupportedTypes() = intArrayOf(C.CONTENT_TYPE_HLS, C.CONTENT_TYPE_OTHER)
     override fun createMediaSource(item: MediaItem): MediaSource {
+        val conf = item.localConfiguration
         val ua = item.requestMetadata.extras?.getString("ua")
         val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true).apply { if (ua != null) setUserAgent(ua) }
-        // A song with a cache key is read through the cache, and kept as it streams.
-        val data: DataSource.Factory = if (item.localConfiguration?.customCacheKey != null) AudioCache.dataSource(ctx, ua) else DefaultDataSource.Factory(ctx, http)
-        return if (item.localConfiguration?.mimeType == MimeTypes.APPLICATION_M3U8)
-            HlsMediaSource.Factory(data).createMediaSource(item)
-        else ProgressiveMediaSource.Factory(data).createMediaSource(item)
+        val plain = DefaultDataSource.Factory(ctx, http)
+        // Songs are read through the cache and kept as they stream: an HLS one's segments
+        // (its playlist is a file here already), or a file with a cache key.
+        if (conf?.mimeType == MimeTypes.APPLICATION_M3U8) {
+            val segments = AudioCache.Segments(item.mediaId, conf.uri.toFile())
+            val data: DataSource.Factory = if (segments.keys.isEmpty()) plain else AudioCache.dataSource(ctx, ua, segments)
+            return HlsMediaSource.Factory(HlsDataSourceFactory { type -> (if (type == C.DATA_TYPE_MEDIA) data else plain).createDataSource() }).createMediaSource(item)
+        }
+        val data: DataSource.Factory = if (conf?.customCacheKey != null) AudioCache.dataSource(ctx, ua) else plain
+        return ProgressiveMediaSource.Factory(data).createMediaSource(item)
     }
 }
 
