@@ -17,13 +17,16 @@ name, ghost icon and themes.
 - **Aeri's themes**: all of Aeri 0.5.0's presets (Aeri, Classic, Apple Music, Material 3, Burn,
   Spinning Record and the community's ports), with their marketplace pictures, in Library › 🎨.
   A theme sets the accent (fixed, the song's artwork, or Android's own), the page and Now
-  Playing backgrounds, dim text, and how round covers and thumbnails are. Animated
-  backgrounds and lyric effects are simpler than on the desktop.
+  Playing backgrounds, dim text, how round covers and thumbnails are, and how lyrics look.
+  Animated backgrounds are simpler than on the desktop.
 - **Home and search**: the home feed with its mood chips and paging; songs, albums, artists and playlists.
 - **Album, playlist and artist pages**, and a queue that keeps going with the song's radio. The
   player's Queue tab shows what's next: tap to play, swipe away to remove, drag to move, or
   start a radio; shuffle and repeat sit beside the player's controls.
-- **Synced lyrics**, word by word or line by line. Tap a line to jump to it.
+- **Synced lyrics** drawn like Aeri's (its port of Better Lyrics): a soft sweep and glow
+  across each word, the letter wave, duet singers on either side, background vocals,
+  instrumental breaks and smooth scrolling, all styled by the theme. Tap a line to jump to it;
+  scroll by hand and it waits a few seconds before following the song again.
 - **Background playback** with notification and lock-screen controls.
 - **Android Auto**: browse Quick picks, Liked songs, Downloads and History; search and voice
   ("play …"); lyrics follow along in the title line. Hold the car's next/previous button to scrub.

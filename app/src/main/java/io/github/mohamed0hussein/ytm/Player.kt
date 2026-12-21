@@ -251,7 +251,7 @@ fun NowPlaying(shared: SharedTransitionScope, scope: AnimatedVisibilityScope, na
                                         .clip(shape), px = 1080)
                                 }
                             }
-                            1 -> LyricsView(track, pos)
+                            1 -> { val theme by Themes.current.collectAsState(); LyricsView(track, theme?.lyrics ?: LyricLook()) }
                             else -> QueueView()
                         }
                     }
@@ -519,52 +519,5 @@ private fun ModeIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, labe
     Column(Modifier.size(48.dp).clip(CircleShape).bouncy(0.8f, onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         Icon(icon, label, tint = c, modifier = Modifier.size(26.dp))
         Box(Modifier.padding(top = 3.dp).size(4.dp).clip(CircleShape).background(if (on) c else Color.Transparent))
-    }
-}
-
-// ---- Lyrics -----------------------------------------------------------------------
-
-/**
- * Synced lyrics, Apple-Music style: the line being sung is bright and full size, the
- * rest smaller, dimmer and softly blurred by distance; word-timed lines fill word by word.
- */
-@Composable
-fun LyricsView(t: Track, posMs: Long) {
-    val l = load("lyrics:${t.id}") { lyrics(Core.any("lyrics", "track" to t.json) as? JSONObject) }
-    Loaded(l, Modifier.fillMaxSize(), skeleton = { Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator(color = Color.White) } }) { ly ->
-        if (ly == null) {
-            Box(Modifier.fillMaxSize(), Alignment.Center) { Text("No lyrics for this song", color = Color.White.copy(alpha = 0.6f), style = MaterialTheme.typography.titleMedium) }
-            return@Loaded
-        }
-        val now = if (ly.synced) ly.lines.indexOfLast { it.start <= posMs + 150 } else -1
-        val state = rememberLazyListState()
-        LaunchedEffect(now) { if (now >= 0) state.animateScrollToItem(now, scrollOffset = -220) }
-        LazyColumn(state = state, verticalArrangement = Arrangement.spacedBy(18.dp), modifier = Modifier.fillMaxSize()) {
-            itemsIndexed(ly.lines) { i, line ->
-                val dist = if (now < 0) 0 else abs(i - now)
-                val active = i == now
-                val scale by animateFloatAsState(if (active || !ly.synced) 1f else 0.94f, spring(stiffness = 220f), label = "ls")
-                val alpha by animateFloatAsState(when { !ly.synced -> 0.95f; active -> 1f; i < now -> 0.35f; else -> 0.5f }, tween(350), label = "la")
-                val blur by animateDpAsState(if (!ly.synced || dist <= 1) 0.dp else (dist.coerceAtMost(4) * 1.2f).dp, tween(400), label = "lb")
-                val text = if (active && line.parts.isNotEmpty()) karaoke(line, posMs) else buildAnnotatedString { append(line.text.ifBlank { "♪" }) }
-                Text(text, fontSize = 27.sp, lineHeight = 34.sp, fontWeight = FontWeight.ExtraBold, color = Color.White,
-                    modifier = Modifier.fillMaxWidth()
-                        .graphicsLayer { scaleX = scale; scaleY = scale; this.alpha = alpha; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f) }
-                        .blur(blur)
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable(enabled = ly.synced) { Playback.player.seekTo(line.start.toLong()) })
-            }
-            item { Text("Lyrics from ${ly.provider}", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.5f), modifier = Modifier.padding(vertical = 40.dp)) }
-        }
-    }
-}
-
-/** A word-timed line: words already sung in full white, the rest dimmed. */
-private fun karaoke(line: LyricLine, posMs: Long) = buildAnnotatedString {
-    val glued = line.parts.joinToString("") { it.text }.trim() == line.text.trim()
-    line.parts.forEachIndexed { i, p ->
-        val sung = p.start <= posMs
-        withStyle(SpanStyle(color = if (sung) Color.White else Color.White.copy(alpha = 0.4f))) { append(p.text) }
-        if (!glued && i < line.parts.size - 1) append(" ")
     }
 }

@@ -61,7 +61,26 @@ class Screenshots {
         "transferState" -> JSONObject().put("youtubeSignedIn", true).put("account", JSONObject().put("state", "signedIn").put("name", "Sam")
             .put("library", JSONArray().put(JSONObject().put("key", "liked").put("name", "Liked Songs").put("count", 812))
                 .put(JSONObject().put("key", "p1").put("name", "Road trip").put("owner", "Sam").put("count", 64))))
+        "lyrics" -> JSONObject().put("sync", "Word").put("provider", "BLyricsRich")
+            .put("songwriters", JSONArray().put("Anthony Gonzalez").put("Yann Gonzalez"))
+            .put("lines", JSONArray()
+                .put(lyricLine(0, "Waiting in a car", "v1"))
+                .put(lyricLine(2600, "Waiting for a ride in the dark", "v1", bg = "(in the dark)"))
+                .put(JSONObject().put("start", 6000).put("dur", 4000).put("text", "").put("instrumental", true).put("parts", JSONArray()))
+                .put(lyricLine(10000, "The night city grows", "v2"))
+                .put(lyricLine(12800, "Look and see her eyes, they glow", "v2"))
+                .put(lyricLine(15600, "Midnight city", "v1000"))
+                .put(lyricLine(18000, "Waiting in a car", "v1")))
         else -> JSONObject()
+    }
+
+    /** A word-timed line: each word 400 ms, the background vocal after them. */
+    private fun lyricLine(start: Int, text: String, agent: String, bg: String? = null): JSONObject {
+        val parts = JSONArray()
+        var t = start
+        text.split(" ").forEachIndexed { i, w -> parts.put(JSONObject().put("start", t).put("dur", 400).put("text", if (i == 0) w else " $w").put("bg", false)); t += 400 }
+        bg?.let { parts.put(JSONObject().put("start", t).put("dur", 800).put("text", it).put("bg", true)) }
+        return JSONObject().put("start", start).put("dur", t - start + 400).put("text", text).put("agent", agent).put("parts", parts)
     }
 
     @Before fun fakeCore() {
@@ -118,5 +137,7 @@ class Screenshots {
     @Test fun nowPlayingSpinningRecord() = shoot("now-playing-spinning-record", Screen.Search, playing = true, open = "Midnight City", theme = "spinning-record")
     @Test fun homeMaterial3() = shoot("home-material3", Screen.Home, theme = "material3")
     @Test fun albumClassic() = shoot("album-classic", Screen.Album("x"), theme = "classic")
+    @Test fun lyrics() = shoot("lyrics", Screen.Search, playing = true, open = "Midnight City", then = "Lyrics")
+    @Test fun lyricsAppleMusic() = shoot("lyrics-apple-music", Screen.Search, playing = true, open = "Midnight City", then = "Lyrics", theme = "apple-music")
     @Test fun queue() = shoot("queue", Screen.Search, playing = true, open = "Midnight City", then = "Queue")
 }

@@ -32,10 +32,22 @@ data class Collection(val id: String, val title: String, val subtitle: String, v
 data class ArtistPage(val name: String, val thumb: String?, val description: String?, val top: List<Track>, val shelves: List<Shelf>)
 
 data class LyricPart(val start: Int, val dur: Int, val text: String)
-data class LyricLine(val start: Int, val dur: Int, val text: String, val parts: List<LyricPart>) {
+/**
+ * A line of lyrics. `parts`: its timed words or syllables (empty when only the line is
+ * timed); `bg`: background vocals, shown on their own row under it; `agent`: who sings
+ * it (`v1`, `v2`, … or `v1000` for everyone); `instrumental`: a long gap nobody sings over.
+ */
+data class LyricLine(
+    val start: Int, val dur: Int, val text: String, val parts: List<LyricPart>,
+    val bg: List<LyricPart> = emptyList(), val agent: String? = null, val instrumental: Boolean = false,
+) {
     val end get() = start + dur
 }
-data class Lyrics(val lines: List<LyricLine>, val synced: Boolean, val provider: String)
+/** `wordSynced`: timed word by word (the karaoke sweep), not only line by line. */
+data class Lyrics(
+    val lines: List<LyricLine>, val synced: Boolean, val provider: String,
+    val wordSynced: Boolean = false, val songwriters: List<String> = emptyList(),
+)
 
 private fun JSONObject.str(k: String): String? = if (isNull(k)) null else optString(k)
 private inline fun <T> JSONArray?.list(f: (JSONObject) -> T?): List<T> =
@@ -102,9 +114,12 @@ fun artistPage(o: JSONObject): ArtistPage {
 fun lyrics(o: JSONObject?): Lyrics? {
     o ?: return null
     val lines = o.optJSONArray("lines").list { l ->
-        val parts = l.optJSONArray("parts").list { p -> if (p.optBoolean("bg")) null else LyricPart(p.optInt("start"), p.optInt("dur"), p.optString("text")) }
-        LyricLine(l.optInt("start"), l.optInt("dur"), l.optString("text"), parts)
+        val all = l.optJSONArray("parts").list { p -> LyricPart(p.optInt("start"), p.optInt("dur"), p.optString("text")) to p.optBoolean("bg") }
+        LyricLine(l.optInt("start"), l.optInt("dur"), l.optString("text"), all.filter { !it.second }.map { it.first },
+            bg = all.filter { it.second }.map { it.first }, agent = l.str("agent"), instrumental = l.optBoolean("instrumental"))
     }
     if (lines.isEmpty()) return null
-    return Lyrics(lines, o.optString("sync") != "None", o.optString("provider"))
+    val sync = o.optString("sync")
+    val writers = o.optJSONArray("songwriters")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
+    return Lyrics(lines, sync != "None", o.optString("provider"), wordSynced = sync == "Word", songwriters = writers)
 }

@@ -38,6 +38,8 @@ data class AeriTheme(
     val coverRadius: Float,
     /** rounded, circle or record (a disc that turns while playing). */
     val coverShape: String,
+    /** How it draws synced lyrics (Aeri's `LyricStyle`, see [LyricLook]). */
+    val lyrics: LyricLook = LyricLook(),
 )
 
 object Themes {
@@ -115,6 +117,7 @@ object Themes {
             thumbRadius = app.optDouble("thumb_radius", 2.0).toFloat(),
             coverRadius = cover.optDouble("radius", 3.0).toFloat(),
             coverShape = cover.optString("shape", "rounded"),
+            lyrics = LyricLook.parse(o.optJSONObject("lyrics")),
         )
     }
 
