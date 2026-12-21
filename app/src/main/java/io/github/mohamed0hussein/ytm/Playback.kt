@@ -257,6 +257,8 @@ object Playback {
     /** Play `tracks` from `at`. One song alone gets its radio queued after it. */
     fun play(tracks: List<Track>, at: Int = 0, radio: Boolean = tracks.size == 1) {
         queue.value = tracks
+        unshuffled = null
+        shuffled.value = false
         start(at)
         if (radio) scope.launch {
             val first = tracks[at]
@@ -276,7 +278,89 @@ object Playback {
         dropPrefetch(); prefetchNext()
     }
 
-    fun next() { if (index.value + 1 < queue.value.size) start(index.value + 1) }
+    fun next() {
+        when {
+            index.value + 1 < queue.value.size -> start(index.value + 1)
+            repeat.value == Player.REPEAT_MODE_ALL && queue.value.isNotEmpty() -> start(0)
+        }
+    }
+
+    // ---- Like, radio, shuffle and repeat (the car's and notification's extra buttons) ----
+
+    /** Whether the song playing is liked; null while unknown, or when signed out. */
+    val liked = MutableStateFlow<Boolean?>(null)
+    val shuffled = MutableStateFlow(false)
+    /** [Player.REPEAT_MODE_OFF], [Player.REPEAT_MODE_ALL] (the queue) or [Player.REPEAT_MODE_ONE] (the song). */
+    val repeat = MutableStateFlow(Player.REPEAT_MODE_OFF)
+    /** The songs after the current one as they were before shuffling, to put back. */
+    private var unshuffled: List<Track>? = null
+    private var likeJob: Job? = null
+
+    private fun loadLiked(t: Track?) {
+        likeJob?.cancel()
+        liked.value = null
+        if (t == null) return
+        likeJob = scope.launch {
+            liked.value = runCatching { Core.any("rating", "videoId" to t.id).toString() == "Like" }.getOrNull()
+        }
+    }
+
+    fun toggleLike() {
+        val t = current.value ?: return
+        val to = liked.value != true
+        liked.value = to
+        scope.launch {
+            runCatching { Core.any("setLike", "videoId" to t.id, "like" to to) }
+                .onFailure { if (current.value?.id == t.id) liked.value = !to }
+        }
+    }
+
+    /** Replace what's coming up with the playing song's radio; the song itself plays on. */
+    fun startRadio() {
+        val t = current.value ?: return
+        scope.launch {
+            val more = runCatching { tracks(Core.arr("radio", "videoId" to t.id)) }.getOrNull() ?: return@launch
+            if (current.value?.id != t.id) return@launch
+            setUpcoming(more.filter { it.id != t.id })
+            unshuffled = null
+            shuffled.value = false
+        }
+    }
+
+    /** Shuffle the songs after the current one; off puts them back in order. */
+    fun toggleShuffle() {
+        if (!shuffled.value) {
+            val rest = queue.value.drop(index.value + 1)
+            unshuffled = rest
+            setUpcoming(rest.shuffled())
+            shuffled.value = true
+        } else {
+            unshuffled?.let { before ->
+                // Songs added while shuffled stay; the rest go back to their order.
+                val now = queue.value.drop(index.value + 1)
+                setUpcoming(before.filter { b -> now.any { it.id == b.id } } + now.filter { n -> before.none { it.id == n.id } })
+            }
+            unshuffled = null
+            shuffled.value = false
+        }
+    }
+
+    /** Off → the whole queue → this song → off. */
+    fun cycleRepeat() {
+        repeat.value = when (repeat.value) {
+            Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+            Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+            else -> Player.REPEAT_MODE_OFF
+        }
+        // ExoPlayer loops a single song itself; the queue's wrap-around is [next]'s.
+        player.repeatMode = if (repeat.value == Player.REPEAT_MODE_ONE) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+    }
+
+    private fun setUpcoming(rest: List<Track>) {
+        queue.value = queue.value.take(index.value + 1) + rest
+        loadAhead?.second?.cancel(); loadAhead = null
+        dropPrefetch(); prefetchNext()
+    }
 
     /** Whether the player still holds the song before the one being loaded (see [start]). */
     private val switching get() = startJob?.isActive == true
@@ -293,7 +377,9 @@ object Playback {
 
     private fun setIndex(i: Int) {
         index.value = i
-        current.value = queue.value.getOrNull(i)
+        val t = queue.value.getOrNull(i)
+        if (t?.id != current.value?.id) loadLiked(t)
+        current.value = t
     }
 
     private fun start(i: Int) {

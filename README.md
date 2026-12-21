@@ -13,6 +13,7 @@ running natively on the phone.
 - **Background playback** with notification and lock-screen controls.
 - **Android Auto**: browse Quick picks, Liked songs, Downloads and History; search and voice
   ("play …"); lyrics follow along in the title line. Hold the car's next/previous button to scrub.
+  The player has Like, Start radio, Shuffle and Repeat buttons (the notification too).
 - **Google sign-in** for your library, liked songs, history and likes.
 - **Downloads** for offline play.
 - **Played songs kept on the phone** (1–10 GB, least recently played first, in About › Storage):

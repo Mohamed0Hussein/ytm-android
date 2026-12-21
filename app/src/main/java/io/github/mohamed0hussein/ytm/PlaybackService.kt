@@ -10,9 +10,13 @@ import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.common.Player
+import androidx.media3.session.CommandButton
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -22,6 +26,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 /**
@@ -41,6 +46,32 @@ class PlaybackService : MediaLibraryService() {
         Downloads.init(this)
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         session = MediaLibrarySession.Builder(this, Playback.sessionPlayer, Tree()).setSessionActivity(open).build()
+        // The extra buttons follow the song: its like, and the shuffle and repeat settings.
+        scope.launch {
+            combine(Playback.current, Playback.liked, Playback.shuffled, Playback.repeat) { t, l, sh, r -> buttons(t != null, l, sh, r) }
+                .collect { session?.setMediaButtonPreferences(it) }
+        }
+    }
+
+    /**
+     * Like, radio, shuffle and repeat, as Android Auto draws them in its player's row
+     * (and the notification in its own). Like shows once the song's rating is known,
+     * which needs a signed-in account.
+     */
+    private fun buttons(playing: Boolean, liked: Boolean?, shuffled: Boolean, repeat: Int): List<CommandButton> {
+        if (!playing) return emptyList()
+        fun button(icon: Int, name: String, action: String) = CommandButton.Builder(icon).setDisplayName(name)
+            .setSessionCommand(SessionCommand(action, Bundle.EMPTY)).setSlots(CommandButton.SLOT_OVERFLOW).build()
+        return listOfNotNull(
+            liked?.let { if (it) button(CommandButton.ICON_HEART_FILLED, "Unlike", LIKE) else button(CommandButton.ICON_HEART_UNFILLED, "Like", LIKE) },
+            button(CommandButton.ICON_RADIO, "Start radio", RADIO),
+            if (shuffled) button(CommandButton.ICON_SHUFFLE_ON, "Shuffle off", SHUFFLE) else button(CommandButton.ICON_SHUFFLE_OFF, "Shuffle", SHUFFLE),
+            when (repeat) {
+                Player.REPEAT_MODE_ALL -> button(CommandButton.ICON_REPEAT_ALL, "Repeat this song", REPEAT)
+                Player.REPEAT_MODE_ONE -> button(CommandButton.ICON_REPEAT_ONE, "Repeat off", REPEAT)
+                else -> button(CommandButton.ICON_REPEAT_OFF, "Repeat", REPEAT)
+            },
+        )
     }
 
     override fun onGetSession(info: MediaSession.ControllerInfo) = session
@@ -91,7 +122,20 @@ class PlaybackService : MediaLibraryService() {
     private inner class Tree : MediaLibrarySession.Callback {
         override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
             if (isCar(controller)) Playback.carConnected(+1)
-            return super.onConnect(session, controller)
+            val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
+                .apply { ACTIONS.forEach { add(SessionCommand(it, Bundle.EMPTY)) } }.build()
+            return MediaSession.ConnectionResult.AcceptedResultBuilder(session).setAvailableSessionCommands(commands).build()
+        }
+
+        override fun onCustomCommand(session: MediaSession, controller: MediaSession.ControllerInfo, customCommand: SessionCommand, args: Bundle): ListenableFuture<SessionResult> {
+            when (customCommand.customAction) {
+                LIKE -> Playback.toggleLike()
+                RADIO -> Playback.startRadio()
+                SHUFFLE -> Playback.toggleShuffle()
+                REPEAT -> Playback.cycleRepeat()
+                else -> return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_NOT_SUPPORTED))
+            }
+            return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
         }
 
         override fun onDisconnected(session: MediaSession, controller: MediaSession.ControllerInfo) {
@@ -167,6 +211,13 @@ class PlaybackService : MediaLibraryService() {
         "com.android.car.media",
     )
 }
+
+/** The extra buttons' commands. */
+private const val LIKE = "ytm.like"
+private const val RADIO = "ytm.radio"
+private const val SHUFFLE = "ytm.shuffle"
+private const val REPEAT = "ytm.repeat"
+private val ACTIONS = listOf(LIKE, RADIO, SHUFFLE, REPEAT)
 
 /** How many songs the car's Quick picks lists, and how many of them seed its suggestions. */
 private const val QUICK_PICKS = 100

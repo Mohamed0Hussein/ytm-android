@@ -1,0 +1,110 @@
+package io.github.mohamed0hussein.ytm
+
+import android.content.ComponentName
+import android.content.Intent
+import android.os.Bundle
+import android.os.Looper
+import androidx.media3.common.Player
+import androidx.media3.session.CommandButton
+import androidx.media3.session.MediaController
+import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionToken
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+/** Like, radio, shuffle and repeat: the extra buttons Android Auto shows in its player. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class CarButtonsTest {
+    private fun song(n: Int) = track(JSONObject().put("id", "song$n").put("title", "Song $n").put("artists", JSONArray()).put("thumbs", JSONArray()))
+    private val songs = (0 until 6).map(::song)
+    private val likes = mutableListOf<Boolean>()
+
+    @Before fun setUp() {
+        likes.clear()
+        Core.answer = { method, args ->
+            when (method) {
+                "stream" -> JSONObject().put("kind", "url").put("url", "file:///nonexistent/a.m4a").put("userAgent", "test").toString()
+                "rating" -> "\"Indifferent\""
+                "setLike" -> { likes += JSONObject(args).getBoolean("like"); "true" }
+                "radio" -> JSONArray((10 until 14).map { song(it).json }).toString()
+                else -> "{}"
+            }
+        }
+        Downloads.init(RuntimeEnvironment.getApplication())
+        Playback.init(RuntimeEnvironment.getApplication())
+        Playback.play(songs, 0, radio = false)
+        if (Playback.repeat.value != Player.REPEAT_MODE_OFF) repeat(3) { if (Playback.repeat.value != Player.REPEAT_MODE_OFF) Playback.cycleRepeat() }
+        until { Playback.player.currentMediaItem?.mediaId == "song0" && Playback.liked.value != null }
+    }
+
+    private fun until(ok: () -> Boolean) {
+        val end = System.currentTimeMillis() + 5000
+        while (!ok() && System.currentTimeMillis() < end) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(10) }
+    }
+
+    private fun upcoming() = Playback.queue.value.drop(Playback.index.value + 1).map { it.id }
+
+    @Test fun shuffleMixesWhatsComingAndOffPutsItBack() {
+        val before = upcoming()
+        Playback.toggleShuffle()
+        assertEquals(before.toSet(), upcoming().toSet())
+        assertEquals("song0", Playback.current.value?.id) // the song playing stays
+        Playback.toggleShuffle()
+        assertEquals(before, upcoming())
+    }
+
+    @Test fun radioReplacesWhatsComingAndTheSongPlaysOn() {
+        Playback.startRadio()
+        until { upcoming().firstOrNull() == "song10" }
+        assertEquals(listOf("song10", "song11", "song12", "song13"), upcoming())
+        assertEquals("song0", Playback.current.value?.id)
+    }
+
+    @Test fun repeatAllWrapsToTheFirstSong() {
+        Playback.jump(5)
+        until { Playback.player.currentMediaItem?.mediaId == "song5" }
+        Playback.next() // the end: nothing more
+        assertEquals(5, Playback.index.value)
+        Playback.cycleRepeat() // the whole queue
+        Playback.next()
+        assertEquals(0, Playback.index.value)
+        Playback.cycleRepeat() // this song
+        assertEquals(Player.REPEAT_MODE_ONE, Playback.player.repeatMode)
+        Playback.cycleRepeat() // off
+        assertEquals(Player.REPEAT_MODE_OFF, Playback.player.repeatMode)
+    }
+
+    @Test fun aConnectedControllerGetsTheButtonsAndCanPressThem() {
+        val app = RuntimeEnvironment.getApplication()
+        val name = ComponentName(app, PlaybackService::class.java)
+        val bind = Intent(MediaSessionService.SERVICE_INTERFACE).setComponent(name)
+        val service = Robolectric.buildService(PlaybackService::class.java, bind).create().get()
+        shadowOf(app).setComponentNameAndServiceForBindServiceForIntent(bind, name, service.onBind(bind))
+        val f = MediaController.Builder(app, SessionToken(app, ComponentName(app, PlaybackService::class.java))).buildAsync()
+        until { f.isDone }
+        val c = f.get()
+        until { c.mediaButtonPreferences.size == 4 }
+        fun icons() = c.mediaButtonPreferences.map { it.icon }
+        assertEquals(listOf(CommandButton.ICON_HEART_UNFILLED, CommandButton.ICON_RADIO, CommandButton.ICON_SHUFFLE_OFF, CommandButton.ICON_REPEAT_OFF), icons())
+
+        c.sendCustomCommand(SessionCommand("ytm.like", Bundle.EMPTY), Bundle.EMPTY)
+        c.sendCustomCommand(SessionCommand("ytm.shuffle", Bundle.EMPTY), Bundle.EMPTY)
+        c.sendCustomCommand(SessionCommand("ytm.repeat", Bundle.EMPTY), Bundle.EMPTY)
+        until { icons() == listOf(CommandButton.ICON_HEART_FILLED, CommandButton.ICON_RADIO, CommandButton.ICON_SHUFFLE_ON, CommandButton.ICON_REPEAT_ALL) }
+        assertEquals(listOf(CommandButton.ICON_HEART_FILLED, CommandButton.ICON_RADIO, CommandButton.ICON_SHUFFLE_ON, CommandButton.ICON_REPEAT_ALL), icons())
+        assertEquals(listOf(true), likes)
+
+        c.release()
+    }
+}
