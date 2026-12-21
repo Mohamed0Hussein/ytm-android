@@ -8,7 +8,7 @@ import android.view.KeyEvent
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
-import androidx.media3.common.ForwardingPlayer
+import androidx.media3.common.ForwardingSimpleBasePlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
@@ -32,6 +32,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.io.File
@@ -88,26 +91,9 @@ object Playback {
                 error.value = "Playback failed: ${e.errorCodeName}"
             }
         })
-        sessionPlayer = object : ForwardingPlayer(player) {
-            override fun getAvailableCommands(): Player.Commands = super.getAvailableCommands().buildUpon()
-                .add(COMMAND_SEEK_TO_NEXT).add(COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
-                .add(COMMAND_SEEK_TO_PREVIOUS).add(COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM).build()
-            override fun isCommandAvailable(command: Int) = availableCommands.contains(command)
-            override fun seekToNext() = next()
-            override fun seekToNextMediaItem() = next()
-            override fun seekToPrevious() = previous()
-            override fun seekToPreviousMediaItem() = previous()
-            override fun hasNextMediaItem() = index.value + 1 < queue.value.size
-            override fun hasPreviousMediaItem() = index.value > 0
-
-            // Controllers (Android Auto, Assistant) hand over items by id: they play through the queue.
-            override fun setMediaItems(items: MutableList<MediaItem>, startIndex: Int, startPositionMs: Long) = playItems(items, startIndex)
-            override fun setMediaItems(items: MutableList<MediaItem>, resetPosition: Boolean) = playItems(items, 0)
-            override fun setMediaItems(items: MutableList<MediaItem>) = playItems(items, 0)
-            override fun setMediaItem(item: MediaItem) = playItems(listOf(item), 0)
-            override fun setMediaItem(item: MediaItem, startPositionMs: Long) = playItems(listOf(item), 0)
-            override fun setMediaItem(item: MediaItem, resetPosition: Boolean) = playItems(listOf(item), 0)
-            override fun prepare() { if (player.mediaItemCount > 0) player.prepare() }
+        sessionPlayer = QueuePlayer(player).also { q ->
+            // Controllers see the queue change as it does.
+            scope.launch { combine(queue, index, repeat) { _, _, _ -> }.collect { q.refresh() } }
         }
         scope.launch { carLyricsLoop() }
         scope.launch { loadAheadLoop() }
@@ -146,7 +132,7 @@ object Playback {
 
     fun known(id: String): Track? = knownTracks[id]?.let { (l, i) -> l[i] } ?: queue.value.firstOrNull { it.id == id }
 
-    private fun playItems(items: List<MediaItem>, start: Int) {
+    internal fun playItems(items: List<MediaItem>, start: Int) {
         if (items.size == 1) knownTracks[items[0].mediaId]?.let { (list, i) -> play(list, i, radio = false); return }
         val tracks = items.mapNotNull { known(it.mediaId) }
         if (tracks.isNotEmpty()) play(tracks, start.coerceIn(0, tracks.size - 1))
@@ -346,12 +332,14 @@ object Playback {
     }
 
     /** Off → the whole queue → this song → off. */
-    fun cycleRepeat() {
-        repeat.value = when (repeat.value) {
-            Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
-            Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
-            else -> Player.REPEAT_MODE_OFF
-        }
+    fun cycleRepeat() = setRepeat(when (repeat.value) {
+        Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+        Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+        else -> Player.REPEAT_MODE_OFF
+    })
+
+    fun setRepeat(mode: Int) {
+        repeat.value = mode
         // ExoPlayer loops a single song itself; the queue's wrap-around is [next]'s.
         player.repeatMode = if (repeat.value == Player.REPEAT_MODE_ONE) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
     }
@@ -520,5 +508,64 @@ object Downloads {
         val o = JSONObject()
         saved.value.forEach { o.put(it.id, it.json) }
         indexFile.writeText(o.toString())
+    }
+}
+
+/**
+ * The player as the media session (notification, Android Auto) sees it: ExoPlayer's
+ * playback, but with ytm's whole queue as the playlist, so Auto's queue button lists it.
+ * ExoPlayer itself holds only the song playing and the next one (see [Playback]); the
+ * session's skips and queue taps come back here and go through [Playback]'s queue.
+ */
+@OptIn(UnstableApi::class)
+internal class QueuePlayer(private val exo: Player) : ForwardingSimpleBasePlayer(exo) {
+    fun refresh() = invalidateState()
+
+    override fun getState(): State {
+        val s = super.getState()
+        val q = Playback.queue.value
+        val i = Playback.index.value
+        val commands = s.availableCommands.buildUpon().addAll(
+            COMMAND_SEEK_TO_NEXT, COMMAND_SEEK_TO_NEXT_MEDIA_ITEM, COMMAND_SEEK_TO_PREVIOUS,
+            COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM, COMMAND_SEEK_TO_MEDIA_ITEM, COMMAND_GET_TIMELINE,
+        ).build()
+        val playing = s.playlist.getOrNull(s.currentMediaItemIndex)
+        if (i !in q.indices || playing == null) return s.buildUpon().setAvailableCommands(commands).build()
+        val list = q.mapIndexed { n, t ->
+            // The song playing keeps ExoPlayer's details (length, seekable, the car's lyric line).
+            if (n == i) playing.buildUpon().setUid(uid(n, t)).build()
+            else MediaItemData.Builder(uid(n, t)).setMediaItem(t.toItem()).build()
+        }
+        return s.buildUpon().setAvailableCommands(commands).setPlaylist(list).setCurrentMediaItemIndex(i)
+            .setRepeatMode(Playback.repeat.value).build()
+    }
+
+    private fun uid(n: Int, t: Track) = "$n/${t.id}"
+
+    override fun handleSeek(mediaItemIndex: Int, positionMs: Long, seekCommand: Int): ListenableFuture<*> {
+        when {
+            seekCommand == COMMAND_SEEK_TO_NEXT || seekCommand == COMMAND_SEEK_TO_NEXT_MEDIA_ITEM -> Playback.next()
+            seekCommand == COMMAND_SEEK_TO_PREVIOUS || seekCommand == COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> Playback.previous()
+            // A song picked from the queue.
+            mediaItemIndex != Playback.index.value && mediaItemIndex in Playback.queue.value.indices -> Playback.jump(mediaItemIndex)
+            else -> exo.seekTo(if (positionMs == C.TIME_UNSET) 0 else positionMs)
+        }
+        return Futures.immediateVoidFuture()
+    }
+
+    // Controllers (Android Auto, Assistant) hand over items by id: they play through the queue.
+    override fun handleSetMediaItems(mediaItems: MutableList<MediaItem>, startIndex: Int, startPositionMs: Long): ListenableFuture<*> {
+        Playback.playItems(mediaItems, if (startIndex == C.INDEX_UNSET) 0 else startIndex)
+        return Futures.immediateVoidFuture()
+    }
+
+    override fun handlePrepare(): ListenableFuture<*> {
+        if (exo.mediaItemCount > 0) exo.prepare()
+        return Futures.immediateVoidFuture()
+    }
+
+    override fun handleSetRepeatMode(repeatMode: Int): ListenableFuture<*> {
+        Playback.setRepeat(repeatMode)
+        return Futures.immediateVoidFuture()
     }
 }

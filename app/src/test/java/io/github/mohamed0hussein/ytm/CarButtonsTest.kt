@@ -13,6 +13,7 @@ import androidx.media3.session.SessionToken
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -85,15 +86,52 @@ class CarButtonsTest {
         assertEquals(Player.REPEAT_MODE_OFF, Playback.player.repeatMode)
     }
 
-    @Test fun aConnectedControllerGetsTheButtonsAndCanPressThem() {
+    private var running: org.robolectric.android.controller.ServiceController<PlaybackService>? = null
+
+    @After fun tearDown() {
+        running?.destroy()
+        running = null
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    private fun connect(): MediaController {
         val app = RuntimeEnvironment.getApplication()
         val name = ComponentName(app, PlaybackService::class.java)
         val bind = Intent(MediaSessionService.SERVICE_INTERFACE).setComponent(name)
-        val service = Robolectric.buildService(PlaybackService::class.java, bind).create().get()
+        val sc = Robolectric.buildService(PlaybackService::class.java, bind).create().also { running = it }
+        val service = sc.get()
         shadowOf(app).setComponentNameAndServiceForBindServiceForIntent(bind, name, service.onBind(bind))
-        val f = MediaController.Builder(app, SessionToken(app, ComponentName(app, PlaybackService::class.java))).buildAsync()
+        val f = MediaController.Builder(app, SessionToken(app, name)).buildAsync()
         until { f.isDone }
-        val c = f.get()
+        return f.get()
+    }
+
+    @Test fun theWholeQueueShowsAndASongPickedFromItPlays() {
+        val c = connect()
+        until { c.currentTimeline.windowCount == 6 }
+        assertEquals(6, c.currentTimeline.windowCount)
+        assertEquals(0, c.currentMediaItemIndex)
+        assertEquals("Song 4", c.getMediaItemAt(4).mediaMetadata.title.toString())
+
+        c.seekToDefaultPosition(3) // a tap on the fourth song in Auto's queue
+        until { Playback.player.currentMediaItem?.mediaId == "song3" }
+        assertEquals(3, Playback.index.value)
+        assertEquals("song3", Playback.player.currentMediaItem?.mediaId)
+        until { c.currentMediaItemIndex == 3 }
+        assertEquals(3, c.currentMediaItemIndex)
+
+        c.seekToNext() // the car's next button
+        until { Playback.player.currentMediaItem?.mediaId == "song4" }
+        assertEquals("song4", Playback.player.currentMediaItem?.mediaId)
+
+        Playback.toggleShuffle() // the queue the car shows follows
+        until { (0 until c.mediaItemCount).map { c.getMediaItemAt(it).mediaId } == Playback.queue.value.map { it.id } }
+        assertEquals(Playback.queue.value.map { it.id }, (0 until c.mediaItemCount).map { c.getMediaItemAt(it).mediaId })
+        c.release()
+    }
+
+    @Test fun aConnectedControllerGetsTheButtonsAndCanPressThem() {
+        val c = connect()
         until { c.mediaButtonPreferences.size == 4 }
         fun icons() = c.mediaButtonPreferences.map { it.icon }
         assertEquals(listOf(CommandButton.ICON_HEART_UNFILLED, CommandButton.ICON_RADIO, CommandButton.ICON_SHUFFLE_OFF, CommandButton.ICON_REPEAT_OFF), icons())
