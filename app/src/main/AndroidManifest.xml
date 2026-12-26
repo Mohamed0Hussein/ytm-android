@@ -24,6 +24,8 @@
         </activity>
         <activity android:name=".LoginActivity" android:exported="false" />
         <receiver android:name=".UpdateReceiver" android:exported="false" />
+        <!-- Covers for Android Auto's lists, which it opens only as content:// URIs. -->
+        <provider android:name=".CarArt" android:authorities="${applicationId}.carart" android:exported="true" />
         <service android:name=".PlaybackService" android:exported="true"
             android:foregroundServiceType="mediaPlayback">
             <intent-filter>

@@ -35,6 +35,7 @@ class CarBrowseTest {
     private var home: () -> String = { "{}" }
     private val asked = java.util.Collections.synchronizedList(mutableListOf<String>())
     private lateinit var browser: MediaBrowserCompat
+    private val rows = HashMap<String, List<MediaBrowserCompat.MediaItem>>()
     private val got = HashMap<String, List<String>>()
 
     private fun songsShelf(n: IntRange) = JSONObject().put("title", "Quick picks").put("kind", JSONObject().put("Songs", JSONObject().put("tracks", JSONArray(n.map(::song)))))
@@ -48,6 +49,8 @@ class CarBrowseTest {
                 "homeMore" -> page(songsShelf(0 until 5))
                 "radio" -> { Thread.sleep(300); JSONArray((20 until 70).map(::song)).toString() }
                 "history" -> "[]"
+                "account" -> """{"signedIn":true}"""
+                "playlist", "album" -> JSONObject().put("id", "x").put("title", "x").put("tracks", JSONArray((if (method == "album") 80 until 83 else 90 until 95).map(::song))).toString()
                 else -> "{}"
             }
         }
@@ -64,8 +67,8 @@ class CarBrowseTest {
     /** Opens a tab as Auto does, once; reloads land in [got] by themselves. */
     private fun open(id: String, options: Bundle? = null) {
         val cb = object : MediaBrowserCompat.SubscriptionCallback() {
-            override fun onChildrenLoaded(p: String?, c: MutableList<MediaBrowserCompat.MediaItem>?) { got[id] = c!!.map { it!!.description.title.toString() } }
-            override fun onChildrenLoaded(p: String?, c: MutableList<MediaBrowserCompat.MediaItem>?, o: Bundle?) { got[id] = c!!.map { it!!.description.title.toString() } }
+            override fun onChildrenLoaded(p: String?, c: MutableList<MediaBrowserCompat.MediaItem>?) { rows[id] = c!!.toList(); got[id] = c.map { it!!.description.title.toString() } }
+            override fun onChildrenLoaded(p: String?, c: MutableList<MediaBrowserCompat.MediaItem>?, o: Bundle?) { rows[id] = c!!.toList(); got[id] = c.map { it!!.description.title.toString() } }
         }
         browser.subscribe(id, options ?: Bundle(), cb)
         until { id in got }
@@ -102,7 +105,7 @@ class CarBrowseTest {
         connect()
         Downloads.saved.value = emptyList()
         open("home")
-        assertEquals(listOf("Couldn't load songs: no network. Tap to try again."), got["home"])
+        assertEquals(listOf("Couldn't load Quick picks: no network. Tap to try again."), got["home"])
         open("downloads")
         assertEquals(1, got["downloads"]?.size)
         assertEquals(emptySet<String>(), lookBlank())
@@ -120,6 +123,42 @@ class CarBrowseTest {
         Downloads.saved.value = emptyList()
     }
     private var waited = 0
+
+    private fun card(kind: String, n: Int) = JSONObject().put("title", "$kind $n").put("subtitle", "by someone").put("round", false)
+        .put("thumbs", JSONArray().put(JSONObject().put("url", "https://i.ytimg.com/vi/$n/hq.jpg").put("width", 60)))
+        .put("target", if (kind == "Song") JSONObject().put(kind, song(n)) else JSONObject().put(kind, "$kind$n"))
+
+    @Test fun quickPicksMixesSongsPlaylistsAndAlbumsUnderHeadings() {
+        val cards = JSONObject().put("title", "Mixed for you").put("kind", JSONObject().put("Cards", JSONArray(listOf(card("Playlist", 1), card("Album", 2), card("Artist", 3)))))
+        home = { JSONObject().put("shelves", JSONArray().put(songsShelf(0 until 20)).put(cards)).put("continuation", JSONObject.NULL).toString() }
+        connect()
+        open(browser.root)
+        assertEquals(listOf("Quick picks", "Liked songs", "Downloads", "History"), got[browser.root])
+        open("home")
+        until { got["home"]?.size == 72 }
+        val heading = "android.media.browse.CONTENT_STYLE_GROUP_TITLE_HINT"
+        val sections = rows["home"]!!.groupBy { it.description.extras!!.getString(heading) }
+        assertEquals(listOf("Quick picks", "Mixed for you", "More songs for you"), sections.keys.toList())
+        assertEquals(listOf(8, 2, 62), sections.values.map { it.size }) // an artist isn't one to play
+        assertEquals("content", sections.getValue("Mixed for you")[0].description.iconUri?.scheme)
+
+        val playlist = sections.getValue("Mixed for you")[0]
+        assertEquals(true, playlist.isBrowsable)
+        open(playlist.mediaId!!)
+        assertEquals((90 until 95).map { "Song $it" }, got[playlist.mediaId!!])
+        Playback.playItems(listOf(androidx.media3.common.MediaItem.Builder().setMediaId("song92").build()), 0)
+        assertEquals(listOf("song90", "song91", "song92", "song93", "song94"), Playback.queue.value.map { it.id })
+        assertEquals("song92", Playback.current.value?.id)
+        val album = sections.getValue("Mixed for you")[1].mediaId!!
+        open(album)
+        assertEquals(3, got[album]?.size)
+    }
+
+    @Test fun coversComeOnlyFromYouTubesHosts() {
+        assertEquals(true, CarArt.allowed("https://lh3.googleusercontent.com/a=w60-h60"))
+        for (bad in listOf("http://i.ytimg.com/a", "https://evil.com/a", "https://evilytimg.com/a", "https://i.ytimg.com@evil.com/a", "https://i.ytimg.com:8443/a", "file:///etc/hosts")) assertEquals(bad, false, CarArt.allowed(bad))
+        assertEquals(null, CarArt.uri("https://evil.com/a"))
+    }
 
     @Test fun aPageIsNoLongerThanAsked() {
         connect()

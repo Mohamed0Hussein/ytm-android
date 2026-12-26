@@ -13,6 +13,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.Player
 import androidx.media3.session.CommandButton
 import androidx.media3.session.LibraryResult
+import androidx.media3.session.MediaConstants
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionCommand
@@ -29,7 +30,7 @@ import kotlinx.coroutines.launch
 
 /**
  * Background playback, the notification and lock screen, and Android Auto: a browse
- * tree (Quick picks, Lyrics, Liked songs with History, Downloads), search, and voice "play X".
+ * tree (Quick picks, Liked songs, Downloads, History), search, and voice "play X".
  */
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaLibraryService() {
@@ -54,8 +55,6 @@ class PlaybackService : MediaLibraryService() {
         }
         // Auto asks for a tab once: a song downloaded or deleted since has it ask again.
         scope.launch { Downloads.saved.drop(1).collect { session?.notifyChildrenChanged("downloads", Int.MAX_VALUE, null) } }
-        // The car's Lyrics list reloads as the song and its line change.
-        scope.launch { Playback.carLine.collect { session?.notifyChildrenChanged("lyrics", Int.MAX_VALUE, null) } }
     }
 
     /**
@@ -104,17 +103,49 @@ class PlaybackService : MediaLibraryService() {
 
     /** The browse tree's folders, by id. */
     private val folders = mapOf(
-        "root" to "Aeri", "home" to "Quick picks", "lyrics" to "Lyrics", "liked" to "Liked songs",
+        "root" to "Aeri", "home" to "Quick picks", "liked" to "Liked songs",
         "downloads" to "Downloads", "history" to "History",
-    ).mapValues { (id, title) -> folder(id, title) }
+    ).mapValues { (id, title) -> folder(id, title) }.let { f ->
+        // Quick picks draws its songs as rows and its playlists as covers.
+        f + ("home" to f.getValue("home").with(Bundle().apply {
+            putInt(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_PLAYABLE, MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM)
+            putInt(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_BROWSABLE, MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM)
+        }))
+    }
+
+    private fun MediaItem.with(extras: Bundle) = buildUpon().setMediaMetadata(mediaMetadata.buildUpon().setExtras(extras).build()).build()
+    /** Under a heading, in the car's list. */
+    private fun MediaItem.under(title: String) = with(Bundle().apply { putString(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_GROUP_TITLE, title) })
+
+    /** A song's row in the car, its cover where Auto can open it. */
+    private fun Track.row() = toItem().let { it.buildUpon().setMediaMetadata(it.mediaMetadata.buildUpon().setArtworkUri(CarArt.uri(thumb)).build()).build() }
+
+    /** A playlist or album: opens to its songs. */
+    private fun Card.row(): MediaItem? {
+        val id = when (val t = target) { is Target.Playlist -> PLAYLIST + t.id; is Target.Album -> ALBUM + t.id; else -> return null }
+        val f = folder(id, title)
+        return f.buildUpon().setMediaMetadata(f.mediaMetadata.buildUpon().setSubtitle(subtitle).setArtworkUri(CarArt.uri(thumb))
+            .setMediaType(if (target is Target.Album) MediaMetadata.MEDIA_TYPE_ALBUM else MediaMetadata.MEDIA_TYPE_PLAYLIST).build()).build()
+    }
+
+    private suspend fun quickPicks(): List<MediaItem> {
+        val feed = picks.list()
+        Playback.remember(feed.songs)
+        return feed.picks.map { it.row().under("Quick picks") } +
+            feed.shelves.flatMap { s -> s.cards.mapNotNull { c -> c.row()?.under(s.title) } } +
+            feed.more.map { it.row().under("More songs for you") }
+    }
 
     /** The songs under a folder of the browse tree. */
     private suspend fun songs(folder: String): List<Track> = when (folder) {
-        "home" -> picks.list()
         "liked" -> collection(Core.obj("playlist", "id" to "LM")).tracks
         "history" -> tracks(Core.arr("history")).distinctBy { it.id }
         "downloads" -> Downloads.saved.value
-        else -> emptyList()
+        else -> when {
+            folder.startsWith(PLAYLIST) -> collection(Core.obj("playlist", "id" to folder.removePrefix(PLAYLIST))).tracks
+            folder.startsWith(ALBUM) -> collection(Core.obj("album", "id" to folder.removePrefix(ALBUM))).tracks
+            else -> emptyList()
+        }
     }
 
     private inner class Tree : MediaLibrarySession.Callback {
@@ -153,23 +184,21 @@ class PlaybackService : MediaLibraryService() {
             Futures.immediateFuture(LibraryResult.ofItem(folders.getValue("root"), params))
 
         override fun onGetChildren(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, parentId: String, page: Int, pageSize: Int, params: LibraryParams?) = future {
-            val items = if (parentId == "lyrics") Playback.lyricItems()
+            val items = if (parentId == "home") quickPicks().ifEmpty { listOf(Playback.note(picks.problem, retry = true)) }
             else if (parentId == "root") {
                 val signedIn = runCatching { Core.obj("account").optBoolean("signedIn") }.getOrDefault(false)
-                // Auto shows four tabs at most, so History is inside Liked songs.
-                listOfNotNull("home", "lyrics", if (signedIn) "liked" else null, "downloads").map(folders::getValue)
+                // Auto shows four tabs at most.
+                listOfNotNull("home", if (signedIn) "liked" else null, "downloads", if (signedIn) "history" else null).map(folders::getValue)
             } else {
                 // An error or an empty list is told in a row: Auto would show a blank tab.
                 val got = runCatching { songs(parentId) }
                 val list = got.getOrDefault(emptyList())
                 Playback.remember(list)
-                val rows = list.map { it.toItem() }.ifEmpty { listOf(when {
-                    parentId == "home" -> Playback.note(picks.problem, retry = true)
+                list.map { it.row() }.ifEmpty { listOf(when {
                     got.isFailure -> Playback.note("Couldn't load: ${got.exceptionOrNull()?.message ?: "no connection"}")
                     parentId == "downloads" -> Playback.note("Nothing downloaded yet. On your phone, long-press a song and pick Download.")
                     else -> Playback.note("Nothing here yet")
                 }) }
-                if (parentId == "liked") listOf(folders.getValue("history")) + rows else rows
             }
             // Never more than was asked for: Media3 takes a longer page as an error.
             LibraryResult.ofItemList(ImmutableList.copyOf(items.asSequence().drop((page.toLong() * pageSize).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()).take(pageSize).toList()), params)
@@ -177,7 +206,7 @@ class PlaybackService : MediaLibraryService() {
 
         override fun onGetItem(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, mediaId: String) =
             // Folders too: Media3 looks one up before it lets a car subscribe to its changes.
-            Futures.immediateFuture((folders[mediaId] ?: Playback.known(mediaId)?.toItem())?.let { LibraryResult.ofItem(it, null) } ?: LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE))
+            Futures.immediateFuture((folders[mediaId] ?: (if (mediaId.startsWith(PLAYLIST) || mediaId.startsWith(ALBUM)) folder(mediaId, "") else null) ?: Playback.known(mediaId)?.toItem())?.let { LibraryResult.ofItem(it, null) } ?: LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE))
 
         override fun onSearch(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, query: String, params: LibraryParams?): ListenableFuture<LibraryResult<Void>> {
             scope.launch {
@@ -216,6 +245,10 @@ class PlaybackService : MediaLibraryService() {
         "com.android.car.media",
     )
 }
+
+/** A playlist or album in the browse tree: this and its id. */
+private const val PLAYLIST = "playlist:"
+private const val ALBUM = "album:"
 
 /** The extra buttons' commands. */
 private const val LIKE = "ytm.like"

@@ -33,9 +33,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import com.google.common.util.concurrent.Futures
@@ -146,76 +144,34 @@ object Playback {
 
     internal fun playItems(items: List<MediaItem>, start: Int) {
         if (items.size == 1 && items[0].mediaId == RETRY_ID) { retryPicks?.invoke(); return }
-        if (items.size == 1 && items[0].mediaId.startsWith(LYRIC_ID)) { seekToLyric(items[0].mediaId); return }
+        if (items.size == 1 && items[0].mediaId == NOTE_ID) return
         if (items.size == 1) knownTracks[items[0].mediaId]?.let { (list, i) -> play(list, i, radio = false); return }
         val tracks = items.mapNotNull { known(it.mediaId) }
         if (tracks.isNotEmpty()) play(tracks, start.coerceIn(0, tracks.size - 1))
     }
 
+    private const val NOTE_ID = "note"
     private const val RETRY_ID = "retry"
     /** Loads the car's Quick picks again (see [CarPicks]). */
     var retryPicks: (() -> Unit)? = null
 
     /** A row of a car list that says something: a tap does nothing, or tries Quick picks again. */
-    fun note(text: String, retry: Boolean = false) = lyricItem("", -1, text).let { if (retry) it.buildUpon().setMediaId(RETRY_ID).build() else it }
+    // Auto leaves out rows that neither open nor play, so it's playable.
+    fun note(text: String, retry: Boolean = false): MediaItem = MediaItem.Builder().setMediaId(if (retry) RETRY_ID else NOTE_ID).setMediaMetadata(
+        MediaMetadata.Builder().setTitle(text).setIsBrowsable(false).setIsPlayable(true).build(),
+    ).build()
 
     // ---- Lyrics on the car screen ----
 
     private val cars = MutableStateFlow(0)
     fun carConnected(delta: Int) { cars.value = (cars.value + delta).coerceAtLeast(0) }
 
-    /** One line of a song's lyrics in the car's Lyrics list: "lyric:<start ms>:<song id>". */
-    private const val LYRIC_ID = "lyric:"
-    private var carLyrics: Pair<String, Deferred<Lyrics?>>? = null
-
-    /** The song and line the car is at (-1 before the first): its Lyrics list marks it. */
-    val carLine = MutableStateFlow<Pair<String?, Int>>(null to -1)
-
-    /** The song's lyrics, loaded once for the title line and the Lyrics list alike. */
-    private suspend fun lyricsOf(t: Track): Lyrics? {
-        val d = carLyrics?.takeIf { it.first == t.id }?.second
-            ?: scope.async { lyrics(Core.any("lyrics", "track" to t.json) as? JSONObject) }.also { carLyrics = t.id to it }
-        return try { d.await() } catch (e: Exception) {
-            currentCoroutineContext().ensureActive()
-            if (carLyrics?.second === d) carLyrics = null // try again when next asked
-            null
-        }
-    }
-
-    /**
-     * The playing song's lines for the car's browse list, the one being sung marked. A tap
-     * comes back through [playItems] and jumps to the line.
-     */
-    suspend fun lyricItems(): List<MediaItem> {
-        val t = current.value ?: return listOf(lyricItem("", -1, "Play a song to see its lyrics"))
-        val ly = lyricsOf(t) ?: return listOf(lyricItem(t.id, -1, "No lyrics for this song"))
-        val at = if (ly.synced) ly.lines.indexOfLast { it.start <= player.currentPosition + CAR_LEAD } else -1
-        return ly.lines.mapIndexed { i, l ->
-            val text = l.text.ifBlank { "♪" }
-            lyricItem(t.id, if (ly.synced) l.start else -1, if (i == at) "▶ $text" else text)
-        }
-    }
-
-    // Auto leaves out rows that neither open nor play, so every row is playable.
-    private fun lyricItem(song: String, start: Int, text: String) = MediaItem.Builder().setMediaId("$LYRIC_ID$start:$song").setMediaMetadata(
-        MediaMetadata.Builder().setTitle(text).setIsBrowsable(false).setIsPlayable(true).build(),
-    ).build()
-
-    private fun seekToLyric(id: String) {
-        val (start, song) = id.removePrefix(LYRIC_ID).split(":", limit = 2)
-        // An unsynced line, or a list left from an earlier song: the music just plays on.
-        if (start.toInt() >= 0 && song == current.value?.id && player.currentMediaItem?.mediaId == song) player.seekTo(start.toLong())
-    }
-
-    /** Lines show this much early on the car's screen. */
-    private const val CAR_LEAD = 200
-
     /**
      * While Android Auto is connected, the line being sung goes in the song's title, and
      * the song's name and artist in the subtitle. Auto's media screen shows only those
      * fields (it draws no custom views), so the lyrics follow along there line by line.
      */
-    internal suspend fun carLyricsLoop() {
+    private suspend fun carLyricsLoop() {
         var shownFor: String? = null
         var lines: List<LyricLine> = emptyList()
         var last = -2
@@ -229,18 +185,16 @@ object Playback {
                 last = -2
                 lines = emptyList()
                 shownFor = null
-                carLine.value = t?.id to -1
                 if (!on) continue
                 shownFor = t!!.id
-                lines = lyricsOf(t)?.takeIf { it.synced }?.lines.orEmpty()
+                lines = runCatching { lyrics(Core.any("lyrics", "track" to t.json) as? JSONObject) }.getOrNull()?.takeIf { it.synced }?.lines.orEmpty()
                 continue
             }
             if (lines.isEmpty() || player.mediaItemCount == 0 || player.currentMediaItem?.mediaId != t.id) continue
             val pos = player.currentPosition
-            val i = lines.indexOfLast { it.start <= pos + CAR_LEAD }
+            val i = lines.indexOfLast { it.start <= pos + 200 }
             if (i == last) continue
             last = i
-            carLine.value = t.id to i
             val line = lines.getOrNull(i)?.text?.takeIf { it.isNotBlank() } ?: "♪"
             if (i < 0) setTitle(t.title, t.artistLine) else setTitle(line, "${t.title} · ${t.artistLine}")
         }

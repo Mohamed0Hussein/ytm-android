@@ -6,15 +6,10 @@ import android.os.Bundle
 import android.os.Looper
 import androidx.media3.common.Player
 import androidx.media3.session.CommandButton
-import androidx.media3.session.MediaBrowser
 import androidx.media3.session.MediaController
-import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
-import kotlinx.coroutines.MainScope
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -44,8 +39,6 @@ class CarButtonsTest {
                 "rating" -> "\"Indifferent\""
                 "setLike" -> { likes += JSONObject(args).getBoolean("like"); "true" }
                 "radio" -> JSONArray((10 until 14).map { song(it).json }).toString()
-                "lyrics" -> """{"sync":"Line","provider":"LrcLib","lines":[{"start":0,"dur":5000,"text":"one"},{"start":5000,"dur":5000,"text":""},{"start":10000,"dur":5000,"text":"three"}]}"""
-                "account" -> """{"signedIn":true}"""
                 else -> "{}"
             }
         }
@@ -147,48 +140,6 @@ class CarButtonsTest {
         until { (0 until c.mediaItemCount).map { c.getMediaItemAt(it).mediaId } == Playback.queue.value.map { it.id } }
         assertEquals(Playback.queue.value.map { it.id }, (0 until c.mediaItemCount).map { c.getMediaItemAt(it).mediaId })
         c.release()
-    }
-
-    @Test fun theLyricsTabFollowsTheSongAndATapJumpsToTheLine() {
-        connect().release()
-        val app = RuntimeEnvironment.getApplication()
-        val reloads = mutableListOf<String>()
-        val f = MediaBrowser.Builder(app, SessionToken(app, ComponentName(app, PlaybackService::class.java)))
-            .setListener(object : MediaBrowser.Listener {
-                override fun onChildrenChanged(browser: MediaBrowser, parentId: String, itemCount: Int, params: MediaLibraryService.LibraryParams?) { reloads += parentId }
-            }).buildAsync()
-        until { f.isDone }
-        val b = f.get()
-        fun children(id: String) = b.getChildren(id, 0, 100, null).let { r -> until { r.isDone }; r.get().value!! }
-        fun titles(id: String) = children(id).map { it.mediaMetadata.title.toString() }
-        assertEquals(listOf("Quick picks", "Lyrics", "Liked songs", "Downloads"), titles("root"))
-        assertEquals("History", titles("liked").first())
-        assertEquals(listOf("▶ one", "♪", "three"), titles("lyrics"))
-
-        val sub = b.subscribe("lyrics", null)
-        until { sub.isDone }
-        assertEquals(0, sub.get().resultCode)
-        shadowOf(Looper.getMainLooper()).idle()
-        // Robolectric clears the main looper between tests, and the app's own loop with it.
-        val main = MainScope()
-        main.launch { Playback.carLyricsLoop() }
-        Playback.carConnected(+1)
-        try {
-            fun tick() = repeat(4) { shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(300)); Thread.sleep(50) }
-            tick()
-            reloads.clear()
-            b.setMediaItem(children("lyrics")[2])
-            until { Playback.player.currentPosition >= 10000 }
-            assertEquals(10000L, Playback.player.currentPosition)
-            assertEquals("song0", Playback.current.value?.id) // the song and its queue stay
-            assertEquals(6, Playback.queue.value.size)
-            tick()
-            assertEquals("song0" to 2, Playback.carLine.value)
-            until { reloads.isNotEmpty() }
-            assertEquals("lyrics", reloads.firstOrNull())
-            assertEquals(listOf("one", "♪", "▶ three"), titles("lyrics"))
-            assertEquals("three", Playback.player.currentMediaItem?.mediaMetadata?.title.toString()) // the player's title line
-        } finally { main.cancel(); Playback.carConnected(-1); b.release() }
     }
 
     @Test fun aConnectedControllerGetsTheButtonsAndCanPressThem() {
