@@ -22,11 +22,9 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
 import kotlinx.coroutines.MainScope
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
 /**
@@ -37,6 +35,7 @@ import kotlinx.coroutines.launch
 class PlaybackService : MediaLibraryService() {
     private var session: MediaLibrarySession? = null
     private val scope = MainScope()
+    private lateinit var picks: CarPicks
     private val searches = HashMap<String, List<Track>>()
 
     override fun onCreate() {
@@ -44,6 +43,8 @@ class PlaybackService : MediaLibraryService() {
         Core.init(this)
         Playback.init(this)
         Downloads.init(this)
+        picks = CarPicks(this, scope) { session?.notifyChildrenChanged("home", Int.MAX_VALUE, null) }
+        Playback.retryPicks = picks::retry
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         session = MediaLibrarySession.Builder(this, Playback.sessionPlayer, Tree()).setSessionActivity(open).build()
         // The extra buttons follow the song: its like, and the shuffle and repeat settings.
@@ -51,6 +52,8 @@ class PlaybackService : MediaLibraryService() {
             combine(Playback.current, Playback.liked, Playback.shuffled, Playback.repeat) { t, l, sh, r -> buttons(t != null, l, sh, r) }
                 .collect { session?.setMediaButtonPreferences(it) }
         }
+        // Auto asks for a tab once: a song downloaded or deleted since has it ask again.
+        scope.launch { Downloads.saved.drop(1).collect { session?.notifyChildrenChanged("downloads", Int.MAX_VALUE, null) } }
         // The car's Lyrics list reloads as the song and its line change.
         scope.launch { Playback.carLine.collect { session?.notifyChildrenChanged("lyrics", Int.MAX_VALUE, null) } }
     }
@@ -107,24 +110,11 @@ class PlaybackService : MediaLibraryService() {
 
     /** The songs under a folder of the browse tree. */
     private suspend fun songs(folder: String): List<Track> = when (folder) {
-        "home" -> quickPicks()
+        "home" -> picks.list()
         "liked" -> collection(Core.obj("playlist", "id" to "LM")).tracks
         "history" -> tracks(Core.arr("history")).distinctBy { it.id }
         "downloads" -> Downloads.saved.value
         else -> emptyList()
-    }
-
-    /**
-     * Quick picks for the car: the home feed's songs, then suggestions from their radios,
-     * up to [QUICK_PICKS] songs. Android Auto loads a folder whole (it asks for no more as
-     * it scrolls), so the list comes long instead, and fresh each time it's opened.
-     */
-    private suspend fun quickPicks(): List<Track> = coroutineScope {
-        val home = shelves(Core.obj("home").optJSONArray("shelves")).filterIsInstance<Shelf.Songs>().flatMap { it.tracks }.distinctBy { it.id }
-        val radios = home.take(RADIO_SEEDS).map { seed -> async { runCatching { tracks(Core.arr("radio", "videoId" to seed.id)) }.getOrDefault(emptyList()) } }.awaitAll()
-        // Seeds' radios taken in turns, so the suggestions mix rather than run one artist long.
-        val more = (0 until (radios.maxOfOrNull { it.size } ?: 0)).flatMap { i -> radios.mapNotNull { it.getOrNull(i) } }
-        (home + more).distinctBy { it.id }.take(QUICK_PICKS)
     }
 
     private inner class Tree : MediaLibrarySession.Callback {
@@ -169,12 +159,20 @@ class PlaybackService : MediaLibraryService() {
                 // Auto shows four tabs at most, so History is inside Liked songs.
                 listOfNotNull("home", "lyrics", if (signedIn) "liked" else null, "downloads").map(folders::getValue)
             } else {
-                // Liked songs still opens when they don't load, for the History inside it.
-                val list = if (parentId == "liked") runCatching { songs(parentId) }.getOrDefault(emptyList()) else songs(parentId)
+                // An error or an empty list is told in a row: Auto would show a blank tab.
+                val got = runCatching { songs(parentId) }
+                val list = got.getOrDefault(emptyList())
                 Playback.remember(list)
-                (if (parentId == "liked") listOf(folders.getValue("history")) else emptyList()) + list.map { it.toItem() }
+                val rows = list.map { it.toItem() }.ifEmpty { listOf(when {
+                    parentId == "home" -> Playback.note(picks.problem, retry = true)
+                    got.isFailure -> Playback.note("Couldn't load: ${got.exceptionOrNull()?.message ?: "no connection"}")
+                    parentId == "downloads" -> Playback.note("Nothing downloaded yet. On your phone, long-press a song and pick Download.")
+                    else -> Playback.note("Nothing here yet")
+                }) }
+                if (parentId == "liked") listOf(folders.getValue("history")) + rows else rows
             }
-            LibraryResult.ofItemList(ImmutableList.copyOf(items), params)
+            // Never more than was asked for: Media3 takes a longer page as an error.
+            LibraryResult.ofItemList(ImmutableList.copyOf(items.asSequence().drop((page.toLong() * pageSize).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()).take(pageSize).toList()), params)
         }
 
         override fun onGetItem(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, mediaId: String) =
@@ -225,10 +223,6 @@ private const val RADIO = "ytm.radio"
 private const val SHUFFLE = "ytm.shuffle"
 private const val REPEAT = "ytm.repeat"
 private val ACTIONS = listOf(LIKE, RADIO, SHUFFLE, REPEAT)
-
-/** How many songs the car's Quick picks lists, and how many of them seed its suggestions. */
-private const val QUICK_PICKS = 100
-private const val RADIO_SEEDS = 3
 
 /** A song as the media session and Android Auto list it. */
 fun Track.toItem(): MediaItem = MediaItem.Builder().setMediaId(id).setMediaMetadata(

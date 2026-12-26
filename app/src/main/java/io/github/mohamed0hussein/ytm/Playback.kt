@@ -145,11 +145,19 @@ object Playback {
     fun known(id: String): Track? = knownTracks[id]?.let { (l, i) -> l[i] } ?: queue.value.firstOrNull { it.id == id }
 
     internal fun playItems(items: List<MediaItem>, start: Int) {
+        if (items.size == 1 && items[0].mediaId == RETRY_ID) { retryPicks?.invoke(); return }
         if (items.size == 1 && items[0].mediaId.startsWith(LYRIC_ID)) { seekToLyric(items[0].mediaId); return }
         if (items.size == 1) knownTracks[items[0].mediaId]?.let { (list, i) -> play(list, i, radio = false); return }
         val tracks = items.mapNotNull { known(it.mediaId) }
         if (tracks.isNotEmpty()) play(tracks, start.coerceIn(0, tracks.size - 1))
     }
+
+    private const val RETRY_ID = "retry"
+    /** Loads the car's Quick picks again (see [CarPicks]). */
+    var retryPicks: (() -> Unit)? = null
+
+    /** A row of a car list that says something: a tap does nothing, or tries Quick picks again. */
+    fun note(text: String, retry: Boolean = false) = lyricItem("", -1, text).let { if (retry) it.buildUpon().setMediaId(RETRY_ID).build() else it }
 
     // ---- Lyrics on the car screen ----
 

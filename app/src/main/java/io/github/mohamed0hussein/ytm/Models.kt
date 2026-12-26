@@ -49,7 +49,7 @@ data class Lyrics(
     val wordSynced: Boolean = false, val songwriters: List<String> = emptyList(),
 )
 
-private fun JSONObject.str(k: String): String? = if (isNull(k)) null else optString(k)
+internal fun JSONObject.str(k: String): String? = if (isNull(k)) null else optString(k)
 private inline fun <T> JSONArray?.list(f: (JSONObject) -> T?): List<T> =
     if (this == null) emptyList() else (0 until length()).mapNotNull { f(getJSONObject(it)) }
 
