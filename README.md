@@ -46,7 +46,8 @@ Download the latest `aeri-android-<version>-build-<n>.apk` from
 phone (arm64). Every push to `main` publishes a new release.
 
 After that, Aeri updates itself: when a newer build is out it says so on Home (and in
-Library › ⓘ), and **Update** downloads it and installs it over the old one, keeping your
+Library › ⓘ), and **Update** downloads only the parts that changed (usually
+under 1 MB of the 29 MB app) and installs it over the old one, keeping your
 sign-in and downloads. The first time, Android asks you to let Aeri install apps.
 
 Every release is signed with the same key (the `YTM_KEYSTORE` and `YTM_KEYSTORE_PASSWORD`

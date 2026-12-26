@@ -126,7 +126,7 @@ class Screenshots {
     @Test fun about() = shoot("about", Screen.About)
     @Test fun import() = shoot("import", Screen.Import)
     @Test fun updatePrompt() {
-        Updater.state.value = Updater.State.Available(Updater.Release(16, "ytm 0.2.0 (build 16)", "", 0))
+        Updater.state.value = Updater.State.Available(Updater.Release(16, "Aeri 0.3.0 (build 16)", "", 0, null))
         shoot("update-prompt", Screen.Home)
     }
     @Test fun miniPlayer() = shoot("mini-player", Screen.Home, playing = true)
