@@ -88,7 +88,7 @@ sealed interface Load<out T> {
 }
 
 /** Pages already loaded, so going back shows them at once. ponytail: unbounded; an LRU if memory matters. */
-private val pageCache = HashMap<String, Any?>()
+internal val pageCache = HashMap<String, Any?>()
 
 /** Runs `fetch` for `key` (again on retry). String keys are cached unless `cache` is off. */
 @Suppress("UNCHECKED_CAST")

@@ -70,6 +70,7 @@ object Playback {
         if (::player.isInitialized) return
         appCtx = ctx.applicationContext
         AudioCache.init(appCtx)
+        Pins.init(appCtx)
         player = ExoPlayer.Builder(appCtx)
             .setMediaSourceFactory(UaSourceFactory(appCtx))
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
@@ -259,6 +260,26 @@ object Playback {
         val dur = player.duration
         val end = if (dur == C.TIME_UNSET) Long.MAX_VALUE else (dur - 1000).coerceAtLeast(0)
         player.seekTo((player.currentPosition + ms).coerceIn(0, end))
+    }
+
+    // ---- Pins: favourite parts of the song (see [Pins]) ----
+
+    /** Pins the place playing now; false when it's pinned already, or nothing is playing. */
+    fun pinHere(): Boolean {
+        val t = current.value ?: return false
+        if (switching || player.currentMediaItem?.mediaId != t.id) return false
+        return Pins.add(t.id, player.currentPosition)
+    }
+
+    fun toPin(ms: Long) {
+        if (switching || player.mediaItemCount == 0) return
+        player.seekTo(ms)
+    }
+
+    /** To the next pin after here, going round to the first. */
+    fun nextPin() {
+        val t = current.value ?: return
+        Pins.next(t.id, player.currentPosition)?.let(::toPin)
     }
 
     // ---- Queue ----

@@ -48,9 +48,9 @@ class PlaybackService : MediaLibraryService() {
         Playback.retryPicks = picks::retry
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         session = MediaLibrarySession.Builder(this, Playback.sessionPlayer, Tree()).setSessionActivity(open).build()
-        // The extra buttons follow the song: its like, and the shuffle and repeat settings.
+        // The extra buttons follow the song: its like and pins, and the shuffle and repeat settings.
         scope.launch {
-            combine(Playback.current, Playback.liked, Playback.shuffled, Playback.repeat) { t, l, sh, r -> buttons(t != null, l, sh, r) }
+            combine(Playback.current, Playback.liked, Playback.shuffled, Playback.repeat, Pins.all) { t, l, sh, r, pins -> buttons(t != null, l, sh, r, t?.id in pins) }
                 .collect { session?.setMediaButtonPreferences(it) }
         }
         // Auto asks for a tab once: a song downloaded or deleted since has it ask again.
@@ -58,16 +58,18 @@ class PlaybackService : MediaLibraryService() {
     }
 
     /**
-     * Like, radio, shuffle and repeat, as Android Auto draws them in its player's row
+     * Like, next pin, radio, shuffle, repeat and pin, as Android Auto draws them in its player's row
      * (and the notification in its own). Like shows once the song's rating is known,
-     * which needs a signed-in account.
+     * which needs a signed-in account; next pin once the song has one.
      */
-    private fun buttons(playing: Boolean, liked: Boolean?, shuffled: Boolean, repeat: Int): List<CommandButton> {
+    private fun buttons(playing: Boolean, liked: Boolean?, shuffled: Boolean, repeat: Int, pinned: Boolean): List<CommandButton> {
         if (!playing) return emptyList()
-        fun button(icon: Int, name: String, action: String) = CommandButton.Builder(icon).setDisplayName(name)
+        fun button(icon: Int, name: String, action: String, own: Int = 0) = CommandButton.Builder(icon).setDisplayName(name)
+            .apply { if (own != 0) setCustomIconResId(own) }
             .setSessionCommand(SessionCommand(action, Bundle.EMPTY)).setSlots(CommandButton.SLOT_OVERFLOW).build()
         return listOfNotNull(
             liked?.let { if (it) button(CommandButton.ICON_HEART_FILLED, "Unlike", LIKE) else button(CommandButton.ICON_HEART_UNFILLED, "Like", LIKE) },
+            if (pinned) button(CommandButton.ICON_UNDEFINED, "Next pin", NEXT_PIN, R.drawable.ic_pin_next) else null,
             button(CommandButton.ICON_RADIO, "Start radio", RADIO),
             if (shuffled) button(CommandButton.ICON_SHUFFLE_ON, "Shuffle off", SHUFFLE) else button(CommandButton.ICON_SHUFFLE_OFF, "Shuffle", SHUFFLE),
             when (repeat) {
@@ -75,6 +77,7 @@ class PlaybackService : MediaLibraryService() {
                 Player.REPEAT_MODE_ONE -> button(CommandButton.ICON_REPEAT_ONE, "Repeat off", REPEAT)
                 else -> button(CommandButton.ICON_REPEAT_OFF, "Repeat", REPEAT)
             },
+            button(CommandButton.ICON_UNDEFINED, "Pin this part", PIN, R.drawable.ic_pin_add),
         )
     }
 
@@ -162,6 +165,8 @@ class PlaybackService : MediaLibraryService() {
                 RADIO -> Playback.startRadio()
                 SHUFFLE -> Playback.toggleShuffle()
                 REPEAT -> Playback.cycleRepeat()
+                PIN -> Playback.pinHere()
+                NEXT_PIN -> Playback.nextPin()
                 else -> return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_NOT_SUPPORTED))
             }
             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
@@ -255,7 +260,9 @@ private const val LIKE = "ytm.like"
 private const val RADIO = "ytm.radio"
 private const val SHUFFLE = "ytm.shuffle"
 private const val REPEAT = "ytm.repeat"
-private val ACTIONS = listOf(LIKE, RADIO, SHUFFLE, REPEAT)
+private const val PIN = "ytm.pin"
+private const val NEXT_PIN = "ytm.nextpin"
+private val ACTIONS = listOf(LIKE, RADIO, SHUFFLE, REPEAT, PIN, NEXT_PIN)
 
 /** A song as the media session and Android Auto list it. */
 fun Track.toItem(): MediaItem = MediaItem.Builder().setMediaId(id).setMediaMetadata(

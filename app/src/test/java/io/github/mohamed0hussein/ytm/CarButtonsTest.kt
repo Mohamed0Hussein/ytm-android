@@ -142,10 +142,37 @@ class CarButtonsTest {
         c.release()
     }
 
+    @Test fun theCarCanPinAPartAndSkipToIt() {
+        Pins.of("song0").forEach { Pins.remove("song0", it) }
+        val c = connect()
+        fun names() = c.mediaButtonPreferences.map { it.displayName.toString() }
+        until { "Pin this part" in names() }
+        assertEquals(false, "Next pin" in names()) // nothing pinned yet
+        Playback.player.seekTo(40_000)
+        c.sendCustomCommand(SessionCommand("ytm.pin", Bundle.EMPTY), Bundle.EMPTY)
+        until { "Next pin" in names() }
+        assertEquals(listOf(40_000L), Pins.of("song0"))
+        assertEquals(true, "Next pin" in names())
+        assertEquals(false, Playback.pinHere()) // pinned already
+
+        Pins.add("song0", 90_000)
+        fun next(): Long { val was = Playback.player.currentPosition; c.sendCustomCommand(SessionCommand("ytm.nextpin", Bundle.EMPTY), Bundle.EMPTY)
+            until { Playback.player.currentPosition != was }; return Playback.player.currentPosition }
+        assertEquals(90_000, next())
+        assertEquals(40_000, next()) // round to the first
+
+        Pins.load() // as after a restart
+        assertEquals(listOf(40_000L, 90_000L), Pins.of("song0"))
+        Pins.remove("song0", 40_000); Pins.remove("song0", 90_000)
+        until { "Next pin" !in names() }
+        assertEquals(false, "Next pin" in names())
+        c.release()
+    }
+
     @Test fun aConnectedControllerGetsTheButtonsAndCanPressThem() {
         val c = connect()
-        until { c.mediaButtonPreferences.size == 4 }
-        fun icons() = c.mediaButtonPreferences.map { it.icon }
+        until { c.mediaButtonPreferences.size == 5 }
+        fun icons() = c.mediaButtonPreferences.map { it.icon }.dropLast(1) // the last is Pin
         assertEquals(listOf(CommandButton.ICON_HEART_UNFILLED, CommandButton.ICON_RADIO, CommandButton.ICON_SHUFFLE_OFF, CommandButton.ICON_REPEAT_OFF), icons())
 
         c.sendCustomCommand(SessionCommand("ytm.like", Bundle.EMPTY), Bundle.EMPTY)

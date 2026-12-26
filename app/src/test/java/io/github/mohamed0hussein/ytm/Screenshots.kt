@@ -3,6 +3,9 @@ package io.github.mohamed0hussein.ytm
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.onRoot
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import org.robolectric.RuntimeEnvironment
@@ -86,7 +89,10 @@ class Screenshots {
 
     @Before fun fakeCore() {
         Core.answer = { method, _ -> answer(method).toString() }
+        pageCache.clear()
         AudioCache.init(RuntimeEnvironment.getApplication())
+        Pins.init(RuntimeEnvironment.getApplication())
+        Pins.all.value = emptyMap()
         Themes.init(RuntimeEnvironment.getApplication())
         Themes.pick(Themes.all.value.first { it.id == Themes.DEFAULT })
         Playback.current.value = null
@@ -163,5 +169,22 @@ class Screenshots {
     @Test fun albumClassic() = shoot("album-classic", Screen.Album("x"), theme = "classic")
     @Test fun lyrics() = shoot("lyrics", Screen.Search, playing = true, open = "Midnight City", then = "Lyrics")
     @Test fun lyricsAppleMusic() = shoot("lyrics-apple-music", Screen.Search, playing = true, open = "Midnight City", then = "Lyrics", theme = "apple-music")
+    @Test fun lyricsArabic() {
+        Core.answer = { method, _ -> (if (method != "lyrics") answer(method) else JSONObject().put("sync", "Word").put("provider", "BLyricsRich").put("songwriters", JSONArray())
+            .put("lines", JSONArray()
+                .put(lyricLine(-600, "حبيبي يا نور العين يا ساكن خيالي", "v1", bg = "(يا نور العين)"))
+                .put(lyricLine(4000, "انا love you جدا", "v1"))
+                .put(JSONObject().put("start", 8000).put("dur", 4000).put("text", "").put("instrumental", true).put("parts", JSONArray()))
+                .put(lyricLine(14000, "Habibi come back to me", "v1")))).toString() }
+        shoot("lyrics-arabic", Screen.Search, playing = true, open = "Midnight City", then = "Lyrics")
+    }
+    @Test fun pins() {
+        listOf(42_000L, 97_000L, 171_000L).forEach { Pins.add(track(song(0)).id, it) }
+        shoot("pins", Screen.Search, playing = true, open = "Midnight City")
+    }
+    @Test fun pinsOnTheBar() {
+        compose.setContent { YtmTheme { androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.padding(24.dp)) { SeekBar(110_000, 244_000, listOf(42_000L, 97_000L, 171_000L)) } } }
+        compose.onRoot().captureRoboImage("build/screenshots/pins-bar.png")
+    }
     @Test fun queue() = shoot("queue", Screen.Search, playing = true, open = "Midnight City", then = "Queue")
 }

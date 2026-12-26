@@ -28,6 +28,8 @@ name, ghost icon and themes.
   instrumental breaks and smooth scrolling, all styled by the theme. Tap a line to jump to it;
   scroll by hand and it waits a few seconds before following the song again.
 - **Background playback** with notification and lock-screen controls.
+- **Pins**: mark favourite parts of a song in the player and jump straight to them, from the
+  phone or Android Auto's "Next pin" button.
 - **Android Auto**: browse Quick picks (songs, playlists and albums from your home feed),
   Liked songs, Downloads and History; search and voice ("play …"). The line being sung shows in
   the title. Hold the car's next/previous button to scrub.

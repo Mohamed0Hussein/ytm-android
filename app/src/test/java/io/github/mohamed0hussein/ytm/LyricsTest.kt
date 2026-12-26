@@ -46,6 +46,31 @@ class LyricsTest {
         assertEquals(listOf("A"), ly.songwriters)
     }
 
+    private fun words(text: String) = lyricWords(LyricLine(0, 1000, text, emptyList()))
+    /** The line's words as they show, left to right. */
+    private fun shown(text: String) = words(text).let { w -> rowOrder(wordLevels(w), 0, w.size).map { w[it].text.trim() } }
+
+    @Test fun rightToLeftLinesAreTold() {
+        assertTrue(rtl("حبيبي يا نور العين"))
+        assertTrue(rtl("(يا ليل) oh")) // a bracket has no direction
+        assertTrue(rtl("שלום עולם"))
+        assertTrue(rtl("دوستت دارم"))
+        assertTrue(!rtl("Habibi يا نور"))
+        assertTrue(!rtl("123") && !rtl("♪") && !rtl(""))
+    }
+
+    @Test fun wordsShowInTheOrderTheyreRead() {
+        assertEquals(listOf("العين", "نور", "يا", "حبيبي"), shown("حبيبي يا نور العين"))
+        assertEquals(listOf("one", "two", "three"), shown("one two three"))
+        // English inside Arabic, and Arabic inside English, keep their own order.
+        assertEquals(listOf("جدا", "love", "you", "انا"), shown("انا love you جدا"))
+        assertEquals(listOf("oh", "نور", "يا", "baby"), shown("oh يا نور baby"))
+        // A row of its own is ordered on its own.
+        val w = words("حبيبي يا نور العين")
+        assertEquals(listOf(3, 2), rowOrder(wordLevels(w), 2, 4))
+        assertEquals(emptyList<Int>(), wordLevels(emptyList()).toList().map { it.toInt() })
+    }
+
     @Test fun everyPresetsLyricStyleParses() {
         Themes.init(org.robolectric.RuntimeEnvironment.getApplication())
         val all = Themes.all.value

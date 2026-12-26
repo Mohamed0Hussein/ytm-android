@@ -18,7 +18,10 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -59,7 +62,10 @@ import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
@@ -85,6 +91,7 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -267,11 +274,15 @@ fun NowPlaying(shared: SharedTransitionScope, scope: AnimatedVisibilityScope, na
                             }
                         }
                     }
+                    PinButton()
                     LikeButton(track)
                     DownloadButton(track)
                 }
                 Gap(h = 18.dp)
-                SeekBar(pos, dur)
+                val allPins by Pins.all.collectAsState()
+                val pins = allPins[track.id].orEmpty()
+                PinRow(track, pins, pos)
+                SeekBar(pos, dur, pins)
                 Row(Modifier.fillMaxWidth().padding(vertical = 18.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     ShuffleButton()
                     Icon(Icons.Rounded.SkipPrevious, "Previous", tint = Color.White, modifier = Modifier.size(56.dp).clip(CircleShape).bouncy(0.8f) { Playback.previous() }.padding(8.dp))
@@ -353,9 +364,40 @@ fun DownloadButton(t: Track) {
     }
 }
 
+/** Marks the part playing now as a favourite; filled for a moment once it's kept. */
+@Composable
+fun PinButton() {
+    var done by remember { mutableIntStateOf(0) }
+    var lit by remember { mutableStateOf(false) }
+    LaunchedEffect(done) { if (done > 0) { lit = true; delay(900); lit = false } }
+    val c by animateColorAsState(if (lit) Ink.accent else Color.White, label = "pin")
+    Icon(if (lit) Icons.Rounded.PushPin else Icons.Outlined.PushPin, "Pin this part", tint = c,
+        modifier = Modifier.size(44.dp).clip(CircleShape).bouncy(0.75f) { if (Playback.pinHere()) done++ }.padding(10.dp))
+}
+
+/** The song's pins, by their time: tap one to play from there, or its × to take it off. */
+@Composable
+private fun PinRow(t: Track, pins: List<Long>, pos: Long) {
+    if (pins.isEmpty()) return
+    // The pin playing now: the last one passed.
+    val on = pins.lastOrNull { it <= pos + 250 }
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        pins.forEach { p ->
+            val time = fmt((p / 1000).toInt())
+            Row(Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = if (p == on) 0.26f else 0.12f)).clickable { Playback.toPin(p) },
+                verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.PushPin, null, tint = Ink.accent, modifier = Modifier.padding(start = 12.dp).size(15.dp))
+                Text(time, style = MaterialTheme.typography.labelLarge, color = Color.White, modifier = Modifier.padding(start = 6.dp))
+                Icon(Icons.Rounded.Close, "Remove the pin at $time", tint = Color.White.copy(alpha = 0.6f),
+                    modifier = Modifier.size(36.dp).clip(CircleShape).clickable { Pins.remove(t.id, p) }.padding(10.dp))
+            }
+        }
+    }
+}
+
 /** A thin track that thickens under the finger; drag or tap to seek. */
 @Composable
-fun SeekBar(pos: Long, dur: Long) {
+fun SeekBar(pos: Long, dur: Long, pins: List<Long> = emptyList()) {
     var dragging by remember { mutableStateOf(false) }
     var frac by remember { mutableFloatStateOf(0f) }
     val shown = if (dragging) frac else if (dur > 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else 0f
@@ -373,6 +415,15 @@ fun SeekBar(pos: Long, dur: Long) {
             contentAlignment = Alignment.CenterStart) {
             Box(Modifier.fillMaxWidth().height(h).clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.2f))) {
                 Box(Modifier.fillMaxHeight().fillMaxWidth(shown).background(Color.White))
+            }
+            // Where the song's pins are.
+            val dot = Ink.accent
+            if (dur > 0 && pins.isNotEmpty()) Canvas(Modifier.fillMaxSize()) {
+                pins.forEach { p ->
+                    val at = Offset(size.width * (p.toFloat() / dur).coerceIn(0f, 1f), size.height / 2)
+                    drawCircle(Color.Black.copy(alpha = 0.55f), 6.dp.toPx(), at)
+                    drawCircle(dot, 4.5.dp.toPx(), at)
+                }
             }
         }
         val at = if (dragging) (frac * dur).toLong() else pos

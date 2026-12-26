@@ -8,12 +8,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,6 +24,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
@@ -58,15 +56,24 @@ import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.AlignmentLine
+import androidx.compose.ui.layout.FirstBaseline
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.json.JSONArray
 import org.json.JSONObject
+import java.text.Bidi
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.max
@@ -256,6 +263,30 @@ fun lyricWords(line: LyricLine, parts: List<LyricPart> = line.parts): List<Lyric
     return out
 }
 
+/** Whether `text` reads right to left (Arabic, Hebrew, Persian, Urdu…): its first letter with a direction does. */
+fun rtl(text: String): Boolean = text.isNotBlank() && !Bidi(text, Bidi.DIRECTION_DEFAULT_LEFT_TO_RIGHT).baseIsLeftToRight()
+
+/** Each word's level in the line, by Unicode's bidi rules: odd ones read right to left. */
+internal fun wordLevels(words: List<LyricWord>): ByteArray {
+    val text = words.joinToString("") { it.text }
+    if (text.isEmpty()) return ByteArray(words.size)
+    val bidi = Bidi(text, Bidi.DIRECTION_DEFAULT_LEFT_TO_RIGHT)
+    var at = 0
+    return ByteArray(words.size) { i ->
+        val w = words[i].text
+        // The word goes where its letters do, whatever brackets it opens with.
+        val letter = w.indexOfFirst { it.isLetterOrDigit() }.coerceAtLeast(0)
+        bidi.getLevelAt(at + letter).toByte().also { at += w.length }
+    }
+}
+
+/** The words `from` until `to`, a row of the line, from left to right as they show. */
+internal fun rowOrder(levels: ByteArray, from: Int, to: Int): List<Int> {
+    val order = Array<Any>(to - from) { from + it }
+    Bidi.reorderVisually(levels, from, order, 0, order.size)
+    return order.map { it as Int }
+}
+
 /** The playback position, read every frame: only drawing reads it, so nothing recomposes for it. */
 @Composable
 private fun rememberClock(): State<Long> {
@@ -301,19 +332,19 @@ private fun PlainLyrics(ly: Lyrics, look: LyricLook) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 24.dp)) {
         itemsIndexed(ly.lines) { _, line ->
             Text(line.text, fontSize = (look.sizeSp * 0.82f).sp, lineHeight = (look.sizeSp * 0.82f * look.lineHeight).sp, fontWeight = look.weight,
-                color = Color.White.copy(alpha = 0.92f), modifier = Modifier.padding(vertical = 6.dp))
+                color = Color.White.copy(alpha = 0.92f), textAlign = if (rtl(line.text)) TextAlign.Right else TextAlign.Left, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp))
         }
         item { Credits(ly, active = true) }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SyncedLyrics(ly: Lyrics, look: LyricLook) {
     val clock = rememberClock()
     val offset = if (ly.wordSynced) RICHSYNC_OFFSET else LINE_OFFSET
     // The line the view follows: the last one started, half a second ahead.
     val anchor by remember(ly) { derivedStateOf { ly.lines.indexOfLast { it.start <= clock.value + offset + SCROLL_AHEAD } } }
+    val songRtl = remember(ly) { ly.lines.filter { it.text.isNotBlank() }.let { l -> l.count { rtl(it.text) } * 2 > l.size } }
     val state = rememberLazyListState()
     val density = LocalDensity.current
     var userUntil by remember { mutableLongStateOf(0L) }
@@ -352,17 +383,21 @@ private fun SyncedLyrics(ly: Lyrics, look: LyricLook) {
                 },
         ) {
             itemsIndexed(ly.lines) { i, line ->
+                // A line without words (a break) goes on the side the song's lines start.
+                val right = if (line.text.isBlank()) songRtl else rtl(line.text)
                 val dist = i - anchor
-                LyricLineView(line, ly.wordSynced, look, clock, offset, dist, multiSinger = ly.lines.any { it.agent != null && it.agent != "v1" })
+                // Right-to-left lines are mirrored: they start on the right, and so do their duets.
+                CompositionLocalProvider(LocalLayoutDirection provides if (right) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+                    LyricLineView(line, ly.wordSynced, look, clock, offset, dist, multiSinger = ly.lines.any { it.agent != null && it.agent != "v1" }, right)
+                }
             }
             item { Credits(ly, active = anchor >= ly.lines.size - 1) }
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun LyricLineView(line: LyricLine, wordSynced: Boolean, look: LyricLook, clock: State<Long>, offset: Long, dist: Int, multiSinger: Boolean) {
+private fun LyricLineView(line: LyricLine, wordSynced: Boolean, look: LyricLook, clock: State<Long>, offset: Long, dist: Int, multiSinger: Boolean, right: Boolean) {
     // Past and coming lines: the theme's opacity and blur by distance (its last step goes on).
     val (opacity, blurPx) = when {
         dist < 0 -> look.past.getOrNull(-dist - 1) ?: look.past.lastOrNull() ?: (1f to 0f)
@@ -380,7 +415,7 @@ private fun LyricLineView(line: LyricLine, wordSynced: Boolean, look: LyricLook,
         line.agent == "v1" -> Alignment.Start
         else -> Alignment.End
     }
-    val origin = when (align) { Alignment.End -> TransformOrigin(1f, 0.5f); Alignment.CenterHorizontally -> TransformOrigin(0.5f, 0.5f); else -> TransformOrigin(0f, 0.5f) }
+    val origin = when (align) { Alignment.End -> TransformOrigin(if (right) 0f else 1f, 0.5f); Alignment.CenterHorizontally -> TransformOrigin(0.5f, 0.5f); else -> TransformOrigin(if (right) 1f else 0f, 0.5f) }
     val agentIndex = line.agent?.removePrefix("v")?.toIntOrNull()?.minus(1) ?: 0
     val sung = look.agentColors.getOrNull(agentIndex)?.let { color(it) } ?: color(look.sung)
     val pad = (look.paddingRem * look.rem * 0.3f).dp
@@ -398,14 +433,52 @@ private fun LyricLineView(line: LyricLine, wordSynced: Boolean, look: LyricLook,
         }
         val fill = if (!wordSynced) "line" else look.fill
         val words = remember(line) { lyricWords(line) }
-        val arrangement = when (align) { Alignment.End -> Arrangement.End; Alignment.CenterHorizontally -> Arrangement.Center; else -> Arrangement.Start }
-        FlowRow(horizontalArrangement = arrangement) {
-            words.forEach { w -> Word(w, line, look, look.sizeSp, look.weight, sung, fill, clock, offset) }
-        }
+        // Left, middle or right of the row, wherever the line starts.
+        val side = when (align) { Alignment.CenterHorizontally -> 0.5f; Alignment.End -> if (right) 0f else 1f; else -> if (right) 1f else 0f }
+        Words(words, side, look.sizeSp, look.weight) { w, r -> Word(w, r, line, look, look.sizeSp, look.weight, sung, fill, clock, offset) }
         if (line.bg.isNotEmpty()) {
             val bgWords = remember(line) { lyricWords(line, line.bg) }
-            FlowRow(horizontalArrangement = arrangement, modifier = Modifier.graphicsLayer { this.alpha = look.backgroundAlpha }) {
-                bgWords.forEach { w -> Word(w, line, look, look.sizeSp * look.backgroundEm, FontWeight.SemiBold, sung, fill, clock, offset) }
+            Words(bgWords, side, look.sizeSp * look.backgroundEm, FontWeight.SemiBold, Modifier.graphicsLayer { this.alpha = look.backgroundAlpha }) { w, r ->
+                Word(w, r, line, look, look.sizeSp * look.backgroundEm, FontWeight.SemiBold, sung, fill, clock, offset)
+            }
+        }
+    }
+}
+
+/**
+ * A line's words in rows, each row in the order it's read: right to left for Arabic and the
+ * like, and the right way round where the two directions mix. `side` is where rows
+ * narrower than the line go: 0 left, 1 right. `word` draws one, told if it reads right to left.
+ */
+@Composable
+private fun Words(words: List<LyricWord>, side: Float, sizeSp: Float, weight: FontWeight, modifier: Modifier = Modifier, word: @Composable (LyricWord, Boolean) -> Unit) {
+    val levels = remember(words) { wordLevels(words) }
+    // The space between words is the row's, not a word's: at which end of a word it goes depends on its neighbour.
+    val measurer = rememberTextMeasurer()
+    val gap = remember(sizeSp, weight, LocalDensity.current) { measurer.measure(" ", TextStyle(fontSize = sizeSp.sp, fontWeight = weight)).size.width }
+    Layout({ words.forEachIndexed { i, w -> word(w, levels[i] % 2 != 0) } }, modifier) { measurables, c ->
+        val p = measurables.map { it.measure(Constraints(maxWidth = c.maxWidth)) }
+        // Rows of [from, to), as many words as fit.
+        val rows = ArrayList<Pair<Int, Int>>()
+        var from = 0
+        var w = 0
+        p.forEachIndexed { i, it ->
+            if (i > from && w + it.width > c.maxWidth) { rows += from to i; from = i; w = 0 }
+            w += it.width + gap
+        }
+        if (p.isNotEmpty()) rows += from to p.size
+        val widths = rows.map { (a, b) -> (a until b).sumOf { p[it].width } + gap * (b - a - 1) }
+        // Scripts' fonts differ in height: a row's words share a baseline.
+        fun base(i: Int) = p[i][FirstBaseline].let { if (it == AlignmentLine.Unspecified) 0 else it }
+        val bases = rows.map { (a, b) -> (a until b).maxOf(::base) }
+        val heights = rows.mapIndexed { r, (a, b) -> (a until b).maxOf { bases[r] - base(it) + p[it].height } }
+        val width = (widths.maxOrNull() ?: 0).coerceIn(c.minWidth, c.maxWidth)
+        layout(width, heights.sum()) {
+            var y = 0
+            rows.forEachIndexed { r, (a, b) ->
+                var x = ((width - widths[r]) * side).toInt()
+                rowOrder(levels, a, b).forEach { i -> p[i].place(x, y + bases[r] - base(i)); x += p[i].width + gap }
+                y += heights[r]
             }
         }
     }
@@ -416,10 +489,12 @@ private fun LyricLineView(line: LyricLine, wordSynced: Boolean, look: LyricLook,
  * movement and light are worked out while drawing, from the clock.
  */
 @Composable
-private fun Word(w: LyricWord, line: LyricLine, look: LyricLook, sizeSp: Float, weight: FontWeight, sung: Color, fill: String, clock: State<Long>, offset: Long) {
-    val style = TextStyle(fontSize = sizeSp.sp, lineHeight = (sizeSp * look.lineHeight).sp, fontWeight = weight)
+private fun Word(w: LyricWord, right: Boolean, line: LyricLine, look: LyricLook, sizeSp: Float, weight: FontWeight, sung: Color, fill: String, clock: State<Long>, offset: Long) {
+    val style = TextStyle(fontSize = sizeSp.sp, lineHeight = (sizeSp * look.lineHeight).sp, fontWeight = weight,
+        textDirection = if (right) TextDirection.Rtl else TextDirection.Ltr)
     val density = LocalDensity.current
     val em = with(density) { sizeSp.sp.toPx() }
+    val text = w.text.trimEnd()
     val d = (w.end - w.start).coerceAtLeast(1).toFloat()
     val glowAlpha = if (w.end - w.start >= LONG_WORD) look.longGlowAlpha else look.glowAlpha
     val glowColor = color(look.glowColor)
@@ -451,27 +526,28 @@ private fun Word(w: LyricWord, line: LyricLine, look: LyricLook, sizeSp: Float, 
             else -> 0f
         }
     }) {
-        Text(w.text, style = style, color = sung.copy(alpha = look.dimAlpha))
+        // Dimmed as a whole: joined Arabic letters overlap, and would show brighter where they do.
+        Text(text, style = style, color = sung, modifier = Modifier.graphicsLayer { alpha = look.dimAlpha; compositingStrategy = CompositingStrategy.Offscreen })
         // The glow: bright as the word is sung, gone over max(1.2×, 1.2 s).
         // Its layer reaches past the word by the blur, so the glow isn't cut off square.
         val room = glow.blurRadius.toInt() + 1
-        Text(w.text, style = style.copy(shadow = glow), color = sung, modifier = Modifier.bleed(room).sweep(clock, offset, ::lit, ::edge, room.toFloat()) { t ->
+        Text(text, style = style.copy(shadow = glow), color = sung, modifier = Modifier.bleed(room).sweep(clock, offset, ::lit, ::edge, right, room.toFloat()) { t ->
             val g = max(look.glowRatio * d, look.glowMinSecs * 1000f)
             val since = t - w.start
             if (since < 0 || glowAlpha <= 0.001f) 0f else 1f - (since / g).coerceIn(0f, 1f)
         }.padding(with(density) { room.toDp() }))
-        Text(w.text, style = style, color = sung, modifier = Modifier.sweep(clock, offset, ::lit, ::edge) { 1f })
+        Text(text, style = style, color = sung, modifier = Modifier.sweep(clock, offset, ::lit, ::edge, right) { 1f })
     }
 }
 
-/** Shows a lit copy through the karaoke sweep: everything left of the soft edge, `alpha` of it. */
 /** Takes `px` less on every side in the layout than what follows it, which pads itself by `px`. */
 private fun Modifier.bleed(px: Int) = layout { m, c ->
     val p = m.measure(c.copy(maxWidth = if (c.hasBoundedWidth) c.maxWidth + 2 * px else c.maxWidth, maxHeight = if (c.hasBoundedHeight) c.maxHeight + 2 * px else c.maxHeight, minWidth = 0, minHeight = 0))
     layout(p.width - 2 * px, p.height - 2 * px) { p.place(-px, -px) }
 }
 
-private fun Modifier.sweep(clock: State<Long>, offset: Long, lit: (Float) -> Float, edge: (Float) -> Float, inset: Float = 0f, alpha: (Float) -> Float) =
+/** Shows a lit copy through the karaoke sweep: everything before the soft edge, `alpha` of it. It comes from the right for `right`-to-left words. */
+private fun Modifier.sweep(clock: State<Long>, offset: Long, lit: (Float) -> Float, edge: (Float) -> Float, right: Boolean, inset: Float = 0f, alpha: (Float) -> Float) =
     graphicsLayer {
         val t = (clock.value + offset).toFloat()
         this.alpha = lit(t) * alpha(t)
@@ -485,7 +561,7 @@ private fun Modifier.sweep(clock: State<Long>, offset: Long, lit: (Float) -> Flo
             val soft = 0.1f
             drawRect(Brush.horizontalGradient(
                 0f to Color.Black, (e - soft / 2).coerceIn(0f, 1f) to Color.Black, (e + soft / 2).coerceIn(0f, 1f) to Color.Transparent, 1f to Color.Transparent,
-                startX = inset, endX = size.width - inset,
+                startX = if (right) size.width - inset else inset, endX = if (right) inset else size.width - inset,
             ), blendMode = BlendMode.DstIn)
         }
     }
