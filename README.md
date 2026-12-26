@@ -48,7 +48,10 @@ phone (arm64). Every push to `main` publishes a new release.
 After that, Aeri updates itself: when a newer build is out it says so on Home (and in
 Library › ⓘ), and **Update** downloads only the parts that changed (usually
 under 1 MB of the 29 MB app) and installs it over the old one, keeping your
-sign-in and downloads. The first time, Android asks you to let Aeri install apps.
+sign-in and downloads. It shows what's new since your build, the download's size and its speed. The first time, Android asks you to let Aeri install apps.
+
+Say what a change does for people in [`WHATS_NEW.md`](WHATS_NEW.md): the lines a push adds there
+are its release's notes, and what the app shows.
 
 Every release is signed with the same key (the `YTM_KEYSTORE` and `YTM_KEYSTORE_PASSWORD`
 secrets; main won't publish without them). Builds before that key were signed with a

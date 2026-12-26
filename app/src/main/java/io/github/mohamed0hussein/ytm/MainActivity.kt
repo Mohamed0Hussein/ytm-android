@@ -103,7 +103,7 @@ class MainActivity : ComponentActivity() {
         Playback.init(this)
         Downloads.init(this)
         Themes.init(this)
-        Updater.check()
+        Updater.check(this)
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
         // Light status and navigation bar icons always: Aeri is dark whatever the phone's theme.
         enableEdgeToEdge(SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))

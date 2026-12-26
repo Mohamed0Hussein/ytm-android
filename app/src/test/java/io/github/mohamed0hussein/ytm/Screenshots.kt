@@ -2,8 +2,9 @@ package io.github.mohamed0hussein.ytm
 
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import org.robolectric.RuntimeEnvironment
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.json.JSONArray
@@ -92,7 +93,7 @@ class Screenshots {
         Updater.state.value = Updater.State.Idle
     }
 
-    private fun shoot(name: String, screen: Screen, playing: Boolean = false, open: String? = null, then: String? = null, theme: String? = null) {
+    private fun shoot(name: String, screen: Screen, playing: Boolean = false, open: String? = null, then: String? = null, theme: String? = null, later: (() -> Unit)? = null) {
         theme?.let { id -> Themes.pick(Themes.all.value.first { it.id == id }) }
         if (playing) {
             Playback.init(RuntimeEnvironment.getApplication())
@@ -112,7 +113,13 @@ class Screenshots {
             compose.onNodeWithText(it).performClick()
             repeat(30) { compose.mainClock.advanceTimeBy(100); Thread.sleep(20) }
         }
-        compose.onRoot().captureRoboImage("build/screenshots/$name.png")
+        later?.let {
+            it()
+            androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications() // the clock is stopped
+            repeat(10) { compose.mainClock.advanceTimeBy(100); Thread.sleep(20) }
+        }
+        // A dialog is a root of its own, on top.
+        compose.onAllNodes(isRoot()).let { r -> r[r.fetchSemanticsNodes().size - 1] }.captureRoboImage("build/screenshots/$name.png")
     }
 
     @Test fun home() = shoot("home", Screen.Home)
@@ -125,9 +132,26 @@ class Screenshots {
     @Test fun downloads() = shoot("downloads", Screen.Downloads)
     @Test fun about() = shoot("about", Screen.About)
     @Test fun import() = shoot("import", Screen.Import)
+    private val release = Updater.Release(40, "Aeri 0.3.0 (build 40)", "", 28_989_656, null, listOf(
+        "The update prompt says what's new, how big the update is, and how fast it's downloading.",
+        "Smaller updates: only the parts that changed are downloaded, usually under 1 MB instead of 29 MB.",
+        "Android Auto: Quick picks has playlists and albums as well as songs, and the Lyrics tab is gone.",
+    ))
     @Test fun updatePrompt() {
-        Updater.state.value = Updater.State.Available(Updater.Release(16, "Aeri 0.3.0 (build 16)", "", 0, null))
+        Updater.state.value = Updater.State.Available(release, 554_476)
         shoot("update-prompt", Screen.Home)
+    }
+    // The prompt stays up from the offer through the download, so start there and move on.
+    @Test fun updateDownloading() {
+        Updater.state.value = Updater.State.Available(release, 554_476)
+        shoot("update-downloading", Screen.Home, later = { Updater.state.value = Updater.State.Downloading(release, 310_000, 554_476, 1_830_000) })
+    }
+    @Test fun updateInAbout() {
+        Updater.state.value = Updater.State.Available(release, 554_476)
+        shoot("update-about", Screen.About, later = {
+            compose.onNodeWithText("Later").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        })
+        compose.onNodeWithText("Later").assertDoesNotExist()
     }
     @Test fun miniPlayer() = shoot("mini-player", Screen.Home, playing = true)
     @Test fun nowPlaying() = shoot("now-playing", Screen.Search, playing = true, open = "Midnight City")
